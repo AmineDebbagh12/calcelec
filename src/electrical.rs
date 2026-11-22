@@ -578,6 +578,7 @@ pub fn editing_template(object: &Object, network: &Network) -> ElectricalData {
         _ => 1.0,
     };
     match object.equipment {
+        Equipment::Station => unreachable!("a station shell has no electrical model"),
         Equipment::Bus { voltage_v } => {
             let mut conductors = abc;
             if voltage_v < 1000.0 {

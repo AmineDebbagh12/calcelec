@@ -40,7 +40,7 @@ fn bus(network: &Network, id: Option<Id>) -> Result<&Object> {
 }
 fn located_bus(network: &Network, id: Option<Id>) -> Result<&Object> {
     let object = bus(network, id)?;
-    if !matches!(object.geometry, Geometry::Point(_)) {
+    if bus_point(network, id).is_err() {
         return Err(Error::Invalid(format!(
             "{} : position à renseigner avant de tracer une branche",
             object.name
@@ -49,9 +49,26 @@ fn located_bus(network: &Network, id: Option<Id>) -> Result<&Object> {
     Ok(object)
 }
 pub fn bus_point(network: &Network, id: Option<Id>) -> Result<Coordinate> {
-    match located_bus(network, id)?.geometry {
+    let object = bus(network, id)?;
+    match object.geometry {
         Geometry::Point(p) => Ok(p),
-        _ => unreachable!(),
+        Geometry::Unlocated => object
+            .container
+            .and_then(|id| network.objects.get(&id))
+            .and_then(|station| match station.geometry {
+                Geometry::Point(point) => Some(point),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                Error::Invalid(format!(
+                    "{} : poste géographique à positionner avant de tracer une branche",
+                    object.name
+                ))
+            }),
+        _ => Err(Error::Invalid(format!(
+            "{} : géométrie de borne invalide",
+            object.name
+        ))),
     }
 }
 /// Provisional electrical parameters are visible in the inspector and must be reviewed.
@@ -65,13 +82,17 @@ pub fn placement(
     let name = format!("{} {}", kind.label(), network.objects.len() + 1);
     let mut objects = vec![];
     if kind == Placement::Station {
+        let mut station = Object::new(&name, Equipment::Station);
+        station.geometry = Geometry::Point(point);
         let mut hta = Object::new(
             &format!("{name} — HTA"),
             Equipment::Bus { voltage_v: 20000.0 },
         );
-        hta.geometry = Geometry::Point(point);
+        hta.container = Some(station.id);
+        hta.diagram_position = Some(Coordinate(-120.0, 0.0));
         let mut bt = Object::new(&format!("{name} — BT"), Equipment::Bus { voltage_v: 400.0 });
-        bt.geometry = Geometry::Point(point);
+        bt.container = Some(station.id);
+        bt.diagram_position = Some(Coordinate(120.0, 0.0));
         let mut transformer = Object::new(
             &name,
             Equipment::Transformer {
@@ -81,8 +102,9 @@ pub fn placement(
                 uk_percent: 4.0,
             },
         );
-        transformer.geometry = Geometry::Point(point);
-        objects.extend([hta, bt, transformer]);
+        transformer.container = Some(station.id);
+        transformer.diagram_position = Some(Coordinate(0.0, 0.0));
+        objects.extend([station, hta, bt, transformer]);
     } else {
         let equipment = match kind {
             Placement::BusHta => Equipment::Bus { voltage_v: 20000.0 },
@@ -191,12 +213,75 @@ pub fn branch(
     Ok(Operation::Create { object })
 }
 
+pub fn internal_bus(
+    network: &Network,
+    station: Id,
+    voltage_v: f64,
+    position: Coordinate,
+) -> Result<Operation> {
+    if !matches!(
+        network.objects.get(&station).map(|o| &o.equipment),
+        Some(Equipment::Station)
+    ) {
+        return Err(Error::Invalid(
+            "choisir un poste pour créer une borne interne".into(),
+        ));
+    }
+    if !voltage_v.is_finite() || voltage_v <= 0.0 {
+        return Err(Error::Invalid("tension interne invalide".into()));
+    }
+    let mut object = Object::new(
+        &format!(
+            "Borne interne {:.0} V {}",
+            voltage_v,
+            network.objects.len() + 1
+        ),
+        Equipment::Bus { voltage_v },
+    );
+    object.container = Some(station);
+    object.diagram_position = Some(position);
+    Ok(Operation::Create { object })
+}
+
+pub fn internal_switch(
+    network: &Network,
+    station: Id,
+    from: Option<Id>,
+    to: Option<Id>,
+    position: Coordinate,
+) -> Result<Operation> {
+    let a = bus(network, from)?;
+    let b = bus(network, to)?;
+    if a.id == b.id || a.container != Some(station) || b.container != Some(station) {
+        return Err(Error::Invalid(
+            "choisir deux bornes distinctes du même poste".into(),
+        ));
+    }
+    if a.equipment != b.equipment {
+        return Err(Error::Invalid(
+            "un interrupteur de poste exige deux bornes de même tension".into(),
+        ));
+    }
+    let mut object = Object::new(
+        &format!("Interrupteur poste {}", network.objects.len() + 1),
+        Equipment::Switch {
+            from: a.id,
+            to: b.id,
+            closed: true,
+            installation: SwitchInstallation::StationInternal,
+        },
+    );
+    object.container = Some(station);
+    object.diagram_position = Some(position);
+    Ok(Operation::Create { object })
+}
+
 /// Dependencies are listed explicitly; the caller chooses whether to include them.
 pub fn dependents(network: &Network, id: Id) -> Vec<Id> {
     network
         .objects
         .values()
-        .filter(|o| o.id != id && o.buses().contains(&id))
+        .filter(|o| o.id != id && (o.buses().contains(&id) || o.container == Some(id)))
         .map(|o| o.id)
         .collect()
 }
@@ -204,7 +289,18 @@ pub fn deletion(network: &Network, id: Id, include_dependents: bool) -> Result<V
     if !network.objects.contains_key(&id) {
         return Err(Error::Invalid("objet à supprimer absent".into()));
     }
-    let linked = dependents(network, id);
+    let mut linked = dependents(network, id);
+    if include_dependents {
+        let mut index = 0;
+        while index < linked.len() {
+            for dependent in dependents(network, linked[index]) {
+                if dependent != id && !linked.contains(&dependent) {
+                    linked.push(dependent);
+                }
+            }
+            index += 1;
+        }
+    }
     if !include_dependents && !linked.is_empty() {
         return Err(Error::Invalid(
             "objet encore référencé : supprimer explicitement ses dépendances".into(),
@@ -263,6 +359,15 @@ fn difference(from: &Network, to: &Network) -> Vec<Operation> {
                 operations.push(Operation::SetGeometry {
                     id: *id,
                     geometry: target.geometry.clone(),
+                });
+            }
+            if source.container != target.container
+                || source.diagram_position != target.diagram_position
+            {
+                operations.push(Operation::SetInternalPlacement {
+                    id: *id,
+                    container: target.container,
+                    diagram_position: target.diagram_position,
                 });
             }
         } else {

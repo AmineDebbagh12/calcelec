@@ -8,7 +8,7 @@ HTA/BT, avec la France et Enedis comme référence métier.
 les réseaux radiaux ou faiblement maillés et les transformateurs Dyn/Yzn HTA/BT.
 Un moteur radial de court-circuit publie IccBmin, Icc3 min/max, 3I0 et les marges de
 protection ; son périmètre IEC 60909 reste à étendre.**
-La version de développement courante est **V0.22**.
+La version de développement courante est **V0.23**.
 Le périmètre de la V1 reste décrit dans le [cadrage](docs/cadrage-fonctionnel.md).
 
 ## Lancer l'application
@@ -42,6 +42,17 @@ valident par la création d'une version. La longueur électrique reste indépend
 du tracé. L'exemple utilise un repère métrique local fictif ; le modèle permet
 aussi de déclarer des coordonnées Lambert-93, sans reprojection. Aucun fond de
 carte externe n'est chargé.
+
+Depuis la V0.23, un poste créé avec la toolbox est un conteneur géographique
+explicite. Son jeu de barres HTA, son jeu de barres BT et son transformateur sont
+des objets électriques placés dans un **monde interne unifilaire**, sans
+géométrie cartographique propre. Sélectionner le poste puis **Ouvrir le monde
+interne** permet de naviguer dans ce schéma, d'ajouter des bornes HTA/BT et de
+poser un interrupteur interne entre deux bornes de même tension. Son état
+ouvert/fermé est versionné comme celui des interrupteurs aériens. Une liaison
+géographique raccordée à une borne interne utilise la position de l'enveloppe du
+poste : déplacer un symbole interne ne change donc ni la carte ni la longueur
+électrique. Les postes des anciens fichiers ne sont pas convertis implicitement.
 
 Le bouton **Vue unifilaire dérivée** présente la connectivité sans créer une
 seconde disposition à maintenir : les colonnes viennent des raccordements et

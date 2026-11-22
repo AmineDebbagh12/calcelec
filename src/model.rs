@@ -24,6 +24,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Equipment {
+    /// Geographic shell containing an independently laid-out local single-line diagram.
+    Station,
     Bus {
         voltage_v: f64,
     },
@@ -73,6 +75,7 @@ pub enum SwitchInstallation {
     #[default]
     Generic,
     AerialHta,
+    StationInternal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +95,12 @@ pub struct Object {
     pub equipment: Equipment,
     #[serde(default)]
     pub geometry: Geometry,
+    /// Parent station for equipment drawn in its internal single-line world.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<Id>,
+    /// Coordinates in the parent station diagram; never geographic metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram_position: Option<Coordinate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub electrical: Option<crate::electrical::ElectricalData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,12 +115,15 @@ impl Object {
             in_service: true,
             equipment,
             geometry: Geometry::Unlocated,
+            container: None,
+            diagram_position: None,
             electrical: None,
             technology: None,
         }
     }
     pub fn kind(&self) -> &'static str {
         match self.equipment {
+            Equipment::Station => "Poste",
             Equipment::Bus { .. } => "Jeu de barres",
             Equipment::Source { .. } => "Source amont",
             Equipment::Line { .. } => "Ligne / câble",
@@ -122,6 +134,10 @@ impl Object {
                 installation: SwitchInstallation::AerialHta,
                 ..
             } => "Interrupteur aérien HTA",
+            Equipment::Switch {
+                installation: SwitchInstallation::StationInternal,
+                ..
+            } => "Interrupteur de poste",
             Equipment::Switch { .. } => "Interrupteur",
         }
     }
@@ -135,7 +151,7 @@ impl Object {
     }
     pub fn buses(&self) -> Vec<Id> {
         match self.equipment {
-            Equipment::Bus { .. } => vec![],
+            Equipment::Station | Equipment::Bus { .. } => vec![],
             Equipment::Source { bus, .. }
             | Equipment::Load { bus, .. }
             | Equipment::Generator { bus, .. } => vec![bus],
@@ -175,6 +191,40 @@ impl Network {
         crate::catalog::validate_catalog(&self.technologies)?;
         for (id, object) in &self.objects {
             object.geometry.validate()?;
+            if object.container.is_some() != object.diagram_position.is_some() {
+                return Err(Error::Invalid(format!(
+                    "{} : conteneur et position interne doivent être renseignés ensemble",
+                    object.name
+                )));
+            }
+            if object
+                .diagram_position
+                .is_some_and(|p| !p.0.is_finite() || !p.1.is_finite())
+            {
+                return Err(Error::Invalid(format!(
+                    "{} : position interne non finie",
+                    object.name
+                )));
+            }
+            if let Some(container) = object.container {
+                if container == object.id
+                    || !matches!(
+                        self.objects.get(&container).map(|o| &o.equipment),
+                        Some(Equipment::Station)
+                    )
+                {
+                    return Err(Error::Invalid(format!(
+                        "{} : poste conteneur absent ou invalide",
+                        object.name
+                    )));
+                }
+                if !matches!(object.geometry, Geometry::Unlocated) {
+                    return Err(Error::Invalid(format!(
+                        "{} : un objet interne ne porte pas de géométrie géographique",
+                        object.name
+                    )));
+                }
+            }
             match (&object.equipment, &object.geometry) {
                 (_, Geometry::Unlocated) | (Equipment::Line { .. }, Geometry::Polyline(_)) => {}
                 (Equipment::Line { .. }, _) => {
@@ -263,6 +313,13 @@ impl Network {
                 }
             }
             match object.equipment {
+                Equipment::Station => {
+                    if object.container.is_some() {
+                        return Err(Error::Invalid(
+                            "un poste ne peut pas être contenu dans un poste".into(),
+                        ));
+                    }
+                }
                 Equipment::Bus { voltage_v } => positive(voltage_v, "tension nominale")?,
                 Equipment::Source { voltage_pu, .. } => positive(voltage_pu, "tension source")?,
                 Equipment::Line {
@@ -318,6 +375,16 @@ impl Network {
                                 object.name
                             )));
                         }
+                    }
+                    if installation == SwitchInstallation::StationInternal
+                        && (object.container.is_none()
+                            || self.objects[&from].container != object.container
+                            || self.objects[&to].container != object.container)
+                    {
+                        return Err(Error::Invalid(format!(
+                            "{} : un interrupteur de poste doit relier deux bornes du même poste",
+                            object.name
+                        )));
                     }
                 }
             }
@@ -509,6 +576,7 @@ pub fn rural_example() -> Network {
     let mut charge_index = 0;
     for object in objects.values_mut() {
         object.geometry = match object.equipment {
+            Equipment::Station => Geometry::Unlocated,
             Equipment::Bus { .. } => Geometry::Point(locations[&object.id]),
             Equipment::Line { from, to, .. } => {
                 let a = locations[&from];

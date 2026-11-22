@@ -420,9 +420,10 @@ Une première vue unifilaire dérivée est disponible : ses colonnes suivent la
 connectivité et son ordre vertical l'agencement géographique ; elle partage la
 sélection et l'inspecteur mais verrouille la géométrie. Le déplacement groupé
 des postes et l'ajustement automatique des tracés incidents restent à réaliser
-pour le jalon d'interface V1. La navigation dans les mondes internes des postes,
-leurs frontières électriques et leur vue unifilaire locale sont ajoutées au
-périmètre d'un futur jalon ; elles ne sont pas encore représentées dans le format.
+pour le jalon d'interface V1. La V0.23 introduit la navigation dans les mondes
+internes des postes, leurs frontières électriques persistantes et leur première
+vue unifilaire locale. Le déplacement graphique fin des symboles et les cellules
+complètes restent à approfondir.
 
 | Jalon | Livrable | État / critère de sortie |
 | --- | --- | --- |
@@ -435,7 +436,7 @@ périmètre d'un futur jalon ; elles ne sont pas encore représentées dans le f
 | E — Application V1 | Cas d'étude, résultats, enveloppes et exports | Scénarios, vérification globale et contraintes Icc disponibles ; V0.21 ajoute l'archivage SQLite versionné, le CSV de contraintes et le rapport Markdown ; modèles de rapport et cas d'étude structurés à compléter |
 | E aéro — Interrupteurs aériens HTA | Organes de coupure géographiques externes | Réalisé en V0.19 : placement HTA, catégorie persistée, symbole ouvert/fermé, état versionné, calculs et diagnostic topologique ; aucun objet interne de poste anticipé |
 | E bis — Technologies | Catalogue versionné et instanciation des ouvrages | Socle réalisé en V0.20 : révisions embarquées immuables, import/export, types ligne/transformateur, paramètres résolus et variantes locales ; données métier détaillées à compléter |
-| E ter — Vues réseau et mondes internes | Carte externe, unifilaire global dérivé et unifilaires locaux des postes | Navigation sans ambiguïté, rattachements et bornes persistés, interrupteurs internes aux postes et aucune divergence silencieuse entre géographie externe et contenu interne |
+| E ter — Vues réseau et mondes internes | Carte externe, unifilaire global dérivé et unifilaires locaux des postes | V0.23 : conteneurs, navigation, bornes et interrupteurs internes persistés ; édition graphique locale avancée à compléter |
 | F — Ergonomie, langues et livraison | Édition géographique affinée, français/anglais et distributions | Parcours métier testés avec des utilisateurs cibles dans les deux langues ; corrections d'ergonomie et essais natifs Windows/Linux |
 
 ### Ordre proposé des prochains jalons
@@ -452,16 +453,16 @@ périmètre d'un futur jalon ; elles ne sont pas encore représentées dans le f
    corrections min/max, contributions et mailles.
 4. **E aéro réalisé en V0.19 — interrupteurs aériens HTA** : placement
    géographique, raccordements, symbolisation, état versionné et calculs sont intégrés,
-   sans modéliser prématurément les interrupteurs internes aux postes.
+   avec une catégorie distincte des interrupteurs internes aux postes.
 5. **E bis réalisé en V0.20 — catalogue technologique** : types versionnés de
    lignes et transformateurs, instanciation, variantes locales et historique
    sont intégrés ; compléter avec les caractéristiques métier validées.
 6. **E restitutions engagé en V0.21** : archivage versionné, CSV et premier
    rapport Markdown sont disponibles ; compléter les cas d'étude et modèles de rapport.
-7. **Réaliser E ter — mondes internes** : ajouter le modèle de conteneur, ses
-   bornes et ses interrupteurs, puis la navigation carte → poste → unifilaire
-   interne et le retour synchronisé vers la carte, selon l'inspiration
-   fonctionnelle d'Erable.
+7. **E ter engagé en V0.23 — mondes internes** : conteneur, bornes,
+   transformateur, interrupteurs et navigation carte → poste → unifilaire local
+   sont intégrés. Compléter le déplacement direct des symboles, les cellules et
+   l'édition graphique métier selon l'inspiration fonctionnelle d'Erable.
 8. **Finaliser F — usage et livraison** : formulaires métier, ergonomie géographique,
    français/anglais, performances, essais natifs et paquets Windows/Linux.
 9. **V2 — exploitation et protection inter-départs** : modéliser les

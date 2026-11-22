@@ -121,6 +121,41 @@ fn bus_choice(ui: &mut egui::Ui, network: &Network, label: &str, value: &mut Opt
             }
         });
 }
+fn station_bus_choice(
+    ui: &mut egui::Ui,
+    network: &Network,
+    station: Id,
+    label: &str,
+    value: &mut Option<Id>,
+) {
+    if value.is_some_and(|id| {
+        network
+            .objects
+            .get(&id)
+            .is_none_or(|o| o.container != Some(station))
+    }) {
+        *value = None;
+    }
+    let selected = value
+        .and_then(|id| network.objects.get(&id))
+        .map(|o| o.name.as_str())
+        .unwrap_or("Choisir une borne interne");
+    egui::ComboBox::from_id_salt(("station_bus", station, label))
+        .selected_text(format!("{label} : {selected}"))
+        .show_ui(ui, |ui| {
+            let mut buses: Vec<_> = network
+                .objects
+                .values()
+                .filter(|o| {
+                    o.container == Some(station) && matches!(o.equipment, Equipment::Bus { .. })
+                })
+                .collect();
+            buses.sort_by_key(|o| &o.name);
+            for bus in buses {
+                ui.selectable_value(value, Some(bus.id), &bus.name);
+            }
+        });
+}
 fn readonly_bus(ui: &mut egui::Ui, network: &Network, label: &str, id: Id) {
     let name = network
         .objects
@@ -153,7 +188,9 @@ pub struct Desktop {
     network: Network,
     selected: Option<Id>,
     geometry: Geometry,
+    diagram_position: Option<Coordinate>,
     geographic: bool,
+    open_station: Option<Id>,
     map: MapView,
     name: String,
     service: bool,
@@ -210,7 +247,9 @@ impl Desktop {
             network,
             selected: None,
             geometry: Geometry::Unlocated,
+            diagram_position: None,
             geographic: true,
+            open_station: None,
             map: MapView::default(),
             name: String::new(),
             service: true,
@@ -270,6 +309,7 @@ impl Desktop {
         self.selected = Some(id);
         self.name = object.name.clone();
         self.geometry = object.geometry.clone();
+        self.diagram_position = object.diagram_position;
         self.equipment = object.equipment.clone();
         self.technology = object.technology.clone();
         self.electrical_text = object
@@ -291,6 +331,14 @@ impl Desktop {
             if endpoint.is_some_and(|id| !self.network.objects.contains_key(&id)) {
                 *endpoint = None;
             }
+        }
+        if self.open_station.is_some_and(|id| {
+            !matches!(
+                self.network.objects.get(&id).map(|o| &o.equipment),
+                Some(Equipment::Station)
+            )
+        }) {
+            self.open_station = None;
         }
         if self.study.as_ref().is_some_and(|s| {
             s.project_id != self.project.id || s.network_version != self.project.head()
@@ -359,6 +407,13 @@ impl Desktop {
             operations.push(Operation::SetGeometry {
                 id,
                 geometry: self.geometry.clone(),
+            });
+        }
+        if self.diagram_position != object.diagram_position {
+            operations.push(Operation::SetInternalPlacement {
+                id,
+                container: object.container,
+                diagram_position: self.diagram_position,
             });
         }
         let electrical = if self.electrical_text.trim().is_empty() {
@@ -452,6 +507,65 @@ impl Desktop {
     }
     fn toolbox(&mut self, ui: &mut egui::Ui) {
         ui.heading("Toolbox");
+        if let Some(station) = self.open_station {
+            ui.label("Monde interne du poste");
+            if ui.button("Ajouter une borne HTA").clicked() {
+                let count = self
+                    .network
+                    .objects
+                    .values()
+                    .filter(|o| o.container == Some(station))
+                    .count();
+                let r = editor::internal_bus(
+                    &self.network,
+                    station,
+                    20_000.0,
+                    Coordinate(-120.0, 60.0 + count as f64 * 30.0),
+                )
+                .and_then(|op| self.commit_edit("Ajout d'une borne HTA interne", vec![op]));
+                self.report(r);
+            }
+            if ui.button("Ajouter une borne BT").clicked() {
+                let count = self
+                    .network
+                    .objects
+                    .values()
+                    .filter(|o| o.container == Some(station))
+                    .count();
+                let r = editor::internal_bus(
+                    &self.network,
+                    station,
+                    400.0,
+                    Coordinate(120.0, 60.0 + count as f64 * 30.0),
+                )
+                .and_then(|op| self.commit_edit("Ajout d'une borne BT interne", vec![op]));
+                self.report(r);
+            }
+            station_bus_choice(
+                ui,
+                &self.network,
+                station,
+                "Borne amont",
+                &mut self.from_bus,
+            );
+            station_bus_choice(ui, &self.network, station, "Borne aval", &mut self.to_bus);
+            if ui
+                .button("Ajouter un interrupteur entre ces bornes")
+                .clicked()
+            {
+                let r = editor::internal_switch(
+                    &self.network,
+                    station,
+                    self.from_bus,
+                    self.to_bus,
+                    Coordinate(0.0, 100.0),
+                )
+                .and_then(|op| self.commit_edit("Ajout d'un interrupteur de poste", vec![op]));
+                self.report(r);
+            }
+            ui.small("Les bornes doivent appartenir au poste et avoir la même tension. L'état ouvert/fermé se modifie dans les propriétés.");
+            return;
+        }
         if self.geographic {
             ui.horizontal_wrapped(|ui| {
                 for (mode, label) in [
@@ -2294,6 +2408,13 @@ impl Desktop {
             let object = self.network.objects[&id].clone();
             ui.label(object.kind());
             ui.small(id.to_string());
+            if matches!(object.equipment, Equipment::Station)
+                && ui.button("Ouvrir le monde interne").clicked()
+            {
+                self.open_station = Some(id);
+                self.from_bus = None;
+                self.to_bus = None;
+            }
             ui.label("Nom");
             ui.text_edit_singleline(&mut self.name);
             ui.checkbox(&mut self.service, "En service");
@@ -2311,7 +2432,8 @@ impl Desktop {
                 );
             }
             self.equipment_editor(ui);
-            ui.collapsing("Modèle électrique détaillé — édition avancée",|ui| {
+            if !matches!(object.equipment, Equipment::Station) {
+                ui.collapsing("Modèle électrique détaillé — édition avancée",|ui| {
                 ui.small("Conducteurs, matrices, enroulements et mises à la terre. Les valeurs préremplies sont à vérifier avant validation.");
                 if ui.button("Préremplir une structure à compléter").clicked() {
                     let mut draft_object=object.clone();draft_object.equipment=self.equipment.clone();
@@ -2322,7 +2444,20 @@ impl Desktop {
                 ui.small("Valider avec Créer une version. Un champ vide conserve seulement le modèle historique simplifié.");
                 for missing in calcelec::electrical::missing_data(&self.network).iter().filter(|m|m.object_id==id) {ui.label(&missing.message);}
             });
-            if self.geographic {
+            }
+            if object.container.is_some() {
+                ui.separator();
+                ui.label("Position dans le monde interne");
+                if let Some(position) = &mut self.diagram_position {
+                    ui.horizontal(|ui| {
+                        ui.label("X");
+                        ui.add(egui::DragValue::new(&mut position.0).speed(1.0));
+                        ui.label("Y");
+                        ui.add(egui::DragValue::new(&mut position.1).speed(1.0));
+                    });
+                }
+                ui.small("Validez pour créer une version. Cette position appartient au schéma local et ne modifie pas la carte.");
+            } else if self.geographic {
                 self.geometry_editor(ui, &object);
             } else {
                 ui.separator();
@@ -2452,6 +2587,9 @@ impl Desktop {
                 });
             }
             match &mut self.equipment {
+                Equipment::Station => {
+                    ui.label("Conteneur géographique du schéma unifilaire interne.");
+                }
                 Equipment::Bus { voltage_v } => {
                     numeric(ui, "Tension composée nominale (V)", voltage_v)
                 }
@@ -2538,6 +2676,9 @@ impl Desktop {
                         }
                         calcelec::model::SwitchInstallation::Generic => {
                             "Installation : interrupteur historique générique"
+                        }
+                        calcelec::model::SwitchInstallation::StationInternal => {
+                            "Installation : cellule du monde interne du poste"
                         }
                     });
                 }
@@ -2796,6 +2937,129 @@ impl Desktop {
             self.select(id);
         }
     }
+
+    fn station_diagram(&mut self, ui: &mut egui::Ui, station: Id) {
+        let name = self
+            .network
+            .objects
+            .get(&station)
+            .map(|o| o.name.clone())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            if ui.button("← Retour à la carte").clicked() {
+                self.open_station = None;
+            }
+            ui.heading(format!("Monde interne — {name}"));
+        });
+        ui.small("Schéma local : les raccordements sont électriques ; les coordonnées ne sont pas des coordonnées géographiques.");
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), ui.available_height().max(360.0)),
+            egui::Sense::hover(),
+        );
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 4.0, Color32::from_rgb(24, 30, 34));
+        let to_screen = |point: Coordinate| {
+            Pos2::new(
+                rect.center().x + point.0 as f32,
+                rect.center().y - point.1 as f32,
+            )
+        };
+        let positions: BTreeMap<Id, Pos2> = self
+            .network
+            .objects
+            .values()
+            .filter(|o| o.container == Some(station))
+            .filter_map(|o| o.diagram_position.map(|p| (o.id, to_screen(p))))
+            .collect();
+        for object in self
+            .network
+            .objects
+            .values()
+            .filter(|o| o.container == Some(station))
+        {
+            if let [from, to] = object.buses().as_slice()
+                && let (Some(a), Some(b)) = (positions.get(from), positions.get(to))
+            {
+                let color = if object.in_service {
+                    Color32::from_rgb(110, 180, 220)
+                } else {
+                    Color32::GRAY
+                };
+                painter.line_segment([*a, *b], Stroke::new(2.0, color));
+            }
+        }
+        let mut clicked = None;
+        for object in self
+            .network
+            .objects
+            .values()
+            .filter(|o| o.container == Some(station))
+        {
+            let Some(pos) = positions.get(&object.id).copied() else {
+                continue;
+            };
+            let color = if self.selected == Some(object.id) {
+                Color32::YELLOW
+            } else if object.in_service {
+                Color32::from_rgb(90, 220, 190)
+            } else {
+                Color32::GRAY
+            };
+            match object.equipment {
+                Equipment::Bus { .. } => {
+                    painter.line_segment(
+                        [pos + Vec2::new(-28.0, 0.0), pos + Vec2::new(28.0, 0.0)],
+                        Stroke::new(5.0, color),
+                    );
+                }
+                Equipment::Transformer { .. } => {
+                    painter.circle_stroke(pos + Vec2::new(-6.0, 0.0), 9.0, Stroke::new(2.0, color));
+                    painter.circle_stroke(pos + Vec2::new(6.0, 0.0), 9.0, Stroke::new(2.0, color));
+                }
+                Equipment::Switch { closed, .. } => {
+                    let left = pos + Vec2::new(-10.0, 0.0);
+                    let right = pos + Vec2::new(10.0, 0.0);
+                    painter.circle_filled(left, 3.0, color);
+                    painter.circle_filled(right, 3.0, color);
+                    painter.line_segment(
+                        [
+                            left,
+                            if closed {
+                                right
+                            } else {
+                                pos + Vec2::new(7.0, -9.0)
+                            },
+                        ],
+                        Stroke::new(2.5, color),
+                    );
+                }
+                _ => {
+                    painter.circle_filled(pos, 6.0, color);
+                }
+            }
+            painter.text(
+                pos + Vec2::new(0.0, 18.0),
+                egui::Align2::CENTER_TOP,
+                &object.name,
+                egui::FontId::proportional(11.0),
+                color,
+            );
+            if ui
+                .interact(
+                    egui::Rect::from_center_size(pos, Vec2::splat(30.0)),
+                    ui.scope_id().with(("station", object.id)),
+                    egui::Sense::click(),
+                )
+                .on_hover_text(format!("{} · {}", object.name, object.kind()))
+                .clicked()
+            {
+                clicked = Some(object.id);
+            }
+        }
+        if let Some(id) = clicked {
+            self.select(id);
+        }
+    }
 }
 impl Desktop {
     fn render(&mut self, ui: &mut egui::Ui) {
@@ -2855,6 +3119,10 @@ impl Desktop {
                 });
             });
         egui::CentralPanel::default().show(ui, |ui| {
+            if let Some(station) = self.open_station {
+                self.station_diagram(ui, station);
+                return;
+            }
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.geographic, true, "Vue géographique");
                 let changed = ui

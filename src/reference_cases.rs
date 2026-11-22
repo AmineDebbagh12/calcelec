@@ -492,6 +492,7 @@ pub fn rural_unbalanced() -> Network {
         .collect();
     for object in n.objects.values_mut() {
         let electrical = match &object.equipment {
+            Equipment::Station => unreachable!("rural reference has no station shell"),
             Equipment::Bus { voltage_v } if *voltage_v > 1000.0 => ElectricalData::Bus(BusData {
                 conductors: vec![Conductor::A, Conductor::B, Conductor::C],
                 neutral_grounding: Grounding::NotApplicable,

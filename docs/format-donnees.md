@@ -1,4 +1,4 @@
-# Contrat de données — prototype, schéma 5
+# Contrat de données — prototype, schéma 6
 
 Ce document décrit l'implémentation actuelle. Le cadrage fonctionnel reste la
 cible ; tous ses modèles et mécanismes ne sont pas encore réalisés.
@@ -9,7 +9,7 @@ Un projet JSON contient :
 
 | Champ | Sens |
 | --- | --- |
-| `schema_version` | Version du format, actuellement `5` |
+| `schema_version` | Version du format, actuellement `6` |
 | `id` | UUID stable du projet |
 | `root_version` | UUID de la version initiale |
 | `root` | Réseau initial, incluant tous les paramètres disponibles |
@@ -24,7 +24,8 @@ de compression ni de format binaire.
 Le réseau contient `name`, `frequency_hz`, `coordinate_reference` et une table `objects`, indexée par
 UUID. Chaque objet porte le même `id`, un `name`, un état `in_service` et un
 `equipment` dont le champ `type` précise le modèle : `bus`, `source`, `line`,
-`transformer`, `load`, `generator` ou `switch`.
+`station`, `bus`, `source`, `line`, `transformer`, `load`, `generator` ou
+`switch`.
 
 Le schéma 5 ajoute au réseau la table optionnelle `technologies`. Chaque entrée
 est une révision immuable avec `id`, `family_id`, `revision`, `designation`,
@@ -36,6 +37,15 @@ révision et `locally_modified`. Les paramètres résolus restent toujours dans
 Chaque objet porte également un champ `geometry`. Les coordonnées sont des
 couples `[x, y]` en mètres, X vers l'est et Y vers le nord. Le référentiel commun
 au réseau est `local_meters` (repère local) ou `lambert93` (EPSG:2154).
+
+Le schéma 6 ajoute les mondes internes. Un objet `station` porte le point
+géographique du poste. Ses équipements internes portent `container`, égal à
+l'UUID du poste, et `diagram_position`, exprimée dans le repère graphique local
+du schéma. Leur `geometry` reste `unlocated` : ces coordonnées locales ne sont
+jamais interprétées comme des mètres géographiques. Une borne interne reste un
+véritable `bus` et peut donc être l'extrémité électrique d'une ligne extérieure.
+Un interrupteur interne utilise `installation: "station_internal"` et doit
+relier deux bornes de même tension appartenant au même poste.
 L'identification Lambert-93 reprend un code encore largement utilisé, décrit
 par l'[IGN](https://geodesie.ign.fr/actualites/evolution-venir-des-codes-epsg-du-rgf93).
 Le logiciel ne réalise pas de conversion entre référentiels ; changer une étiquette
@@ -82,7 +92,7 @@ Exemple illustratif, avec identifiants à remplacer par ceux du projet concerné
 
 ```json
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   "base_version": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -111,6 +121,7 @@ Opérations disponibles :
 | `set_power` | `id`, `p_w`, `q_var` pour charge ou producteur |
 | `set_switch` | `id`, `closed` pour interrupteur |
 | `set_geometry` | `id`, `geometry` : nouveau point ou nouveau tracé complet |
+| `set_internal_placement` | `id`, `container`, `diagram_position` : rattachement et position dans le schéma local |
 | `set_equipment` | `id`, `equipment` : paramètres électriques et bornes, à type d'équipement inchangé |
 | `set_electrical` | `id`, `electrical` : modèle détaillé typé, ou `null` pour le retirer |
 | `put_technology` | `technology` : ajoute une nouvelle révision immuable au catalogue embarqué |
@@ -128,7 +139,7 @@ seule continuent d'utiliser `set_power`. Les changements de bornes sont explicit
 et indépendants des positions géographiques.
 
 Les commandes de toolbox utilisent les mêmes opérations. Un poste HTA/BT est
-créé par trois `create` dans un lot atomique. Annuler/rétablir produit un nouveau
+créé par quatre `create` (conteneur, bornes HTA/BT et transformateur) dans un lot atomique. Annuler/rétablir produit un nouveau
 lot de compensation, sans effacer les lots précédents ni changer les identifiants.
 Les piles locales d'annulation ne sont pas sérialisées et ne s'appliquent qu'à
 la version attendue de la session.
@@ -167,10 +178,10 @@ est idempotente ; réutiliser le même UUID avec un autre contenu est un conflit
 Les résultats d'anciennes versions restent archivés mais ne sont pas présentés
 comme résultats du réseau courant.
 
-## Migration depuis les schémas 1, 2, 3 et 4
+## Migration depuis les schémas 1 à 5
 
-Les projets JSON de schémas 1 à 4 et leurs lots sont convertis explicitement vers
-le schéma 5 à la lecture. Les identifiants d'objets, projets, lots et versions
+Les projets JSON de schémas 1 à 5 et leurs lots sont convertis explicitement vers
+le schéma 6 à la lecture. Les identifiants d'objets, projets, lots et versions
 restent inchangés. Les anciennes données sans coordonnées deviennent
 `unlocated`, dans un repère `local_meters`. Aucune localisation n'est inventée.
 Un ancien lot de schéma 1 reste importable, avec les mêmes règles de conflit
@@ -184,10 +195,14 @@ Le schéma 5 ajoute le catalogue et les rattachements de technologie. Aucun type
 n'est inventé pour un ancien projet : son catalogue reste vide jusqu'à un import
 explicite. Les opérations technologiques sont refusées dans un lot antérieur au
 schéma 5.
+Le schéma 6 ajoute `station`, `container`, `diagram_position`, l'installation
+`station_internal` et l'opération `set_internal_placement`. La migration ne
+regroupe jamais automatiquement des objets co-localisés dans un poste : seuls
+les nouveaux objets explicitement créés comme tels possèdent un monde interne.
 
 Les anciennes bases SQLite restent lisibles. Leur représentation est migrée
 dans la transaction lors de l'enregistrement d'un projet migré, après contrôle
-de son historique. Les exports suivants sont au schéma 5 et nécessitent cette
+de son historique. Les exports suivants sont au schéma 6 et nécessitent cette
 version de l'application ; les anciennes versions de l'application ne peuvent
 pas les ouvrir. Les autres versions de schéma restent refusées.
 
@@ -196,7 +211,7 @@ pas les ouvrir. Les autres versions de schéma restent refusées.
 Un premier export de résultats de régime permanent existe séparément du projet.
 Il inclut les identifiants du projet et de sa version, la version du moteur,
 les options, les hypothèses et les grandeurs calculées. Il ne modifie pas le
-schéma 5 du réseau et n'est pas encore persisté dans SQLite. Voir le
+schéma du réseau et n'est pas encore persisté dans SQLite. Voir le
 [contrat du moteur équilibré](calcul-regime-permanent.md).
 Le résultat du [moteur déséquilibré](calcul-desequilibre.md) utilise la même
 traçabilité avec ses propres options et son `solver_version`. Il exporte des
@@ -223,12 +238,12 @@ Le champ historique `currents_a` conserve le courant côté aval. Les lecteurs d
 résultats doivent tenir compte de la version du moteur : le type 0.3 et les
 suivants exigent les nouveaux champs, sans valeur inventée à la lecture d'un
 ancien rapport. Le schéma
-de réseau reste inchangé en version 5 ; les anciennes déclarations de terres,
+de réseau reste inchangé pour ces résultats ; les anciennes déclarations de terres,
 auparavant refusées au calcul, sont maintenant exploitées dans le domaine pris
 en charge.
 
 Les scénarios de charge et production sont des documents d'étude séparés du
-schéma 5. Leur identifiant, leur type, deux coefficients globaux et leurs rares
+schéma 6. Leur identifiant, leur type, deux coefficients globaux et leurs rares
 exceptions P/Q/état forment un format compact. La table `equipment`, absente
 des anciens fichiers, ajoute des modifications clairsemées `in_service` et
 `tap_position`, indexées par UUID d'ouvrage. Une surcharge

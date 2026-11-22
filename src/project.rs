@@ -3,7 +3,7 @@ use crate::model::{Equipment, Error, Id, Network, Object, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -34,6 +34,11 @@ pub enum Operation {
     SetGeometry {
         id: Id,
         geometry: Geometry,
+    },
+    SetInternalPlacement {
+        id: Id,
+        container: Option<Id>,
+        diagram_position: Option<crate::geometry::Coordinate>,
     },
     SetEquipment {
         id: Id,
@@ -80,6 +85,16 @@ pub struct Project {
 
 impl ChangeSet {
     pub(crate) fn migrate(mut self) -> Result<Self> {
+        if self.schema_version < 6
+            && self.operations.iter().any(|op| {
+                matches!(op, Operation::SetInternalPlacement { .. })
+                    || matches!(op, Operation::Create { object } if object.container.is_some() || matches!(object.equipment, Equipment::Station))
+            })
+        {
+            return Err(Error::Invalid(
+                "les mondes internes exigent le schéma 6".into(),
+            ));
+        }
         if self.schema_version < 5
             && self.operations.iter().any(|op| {
                 matches!(
@@ -118,7 +133,7 @@ impl ChangeSet {
             }
             self.schema_version = SCHEMA_VERSION;
         }
-        if matches!(self.schema_version, 2..=4) {
+        if matches!(self.schema_version, 2..=5) {
             self.schema_version = SCHEMA_VERSION;
         }
         supported(self.schema_version)?;
@@ -136,6 +151,15 @@ fn supported(version: u32) -> Result<()> {
 impl Project {
     /// Upgrade representation without changing object, batch or network-version IDs.
     pub(crate) fn migrate(mut self) -> Result<Self> {
+        if self.schema_version < 6
+            && self.root.objects.values().any(|object| {
+                object.container.is_some() || matches!(object.equipment, Equipment::Station)
+            })
+        {
+            return Err(Error::Invalid(
+                "les mondes internes exigent le schéma 6".into(),
+            ));
+        }
         if self.schema_version < 5
             && (!self.root.technologies.is_empty()
                 || self
@@ -173,7 +197,7 @@ impl Project {
             }
             self.schema_version = SCHEMA_VERSION;
         }
-        if matches!(self.schema_version, 2..=4) {
+        if matches!(self.schema_version, 2..=5) {
             self.schema_version = SCHEMA_VERSION;
         }
         supported(self.schema_version)?;
@@ -337,6 +361,7 @@ fn apply_operations(network: &mut Network, operations: &[Operation]) -> Result<(
             | Operation::SetPower { id, .. }
             | Operation::SetSwitch { id, .. } => id,
             Operation::SetGeometry { id, .. }
+            | Operation::SetInternalPlacement { id, .. }
             | Operation::SetEquipment { id, .. }
             | Operation::SetElectrical { id, .. }
             | Operation::SetTechnology { id, .. } => id,
@@ -362,6 +387,14 @@ fn apply_operations(network: &mut Network, operations: &[Operation]) -> Result<(
             }
             Operation::Rename { name, .. } => object.name = name.clone(),
             Operation::SetGeometry { geometry, .. } => object.geometry = geometry.clone(),
+            Operation::SetInternalPlacement {
+                container,
+                diagram_position,
+                ..
+            } => {
+                object.container = *container;
+                object.diagram_position = *diagram_position;
+            }
             Operation::SetService { in_service, .. } => object.in_service = *in_service,
             Operation::SetPower { p_w, q_var, .. } => match &mut object.equipment {
                 Equipment::Load {

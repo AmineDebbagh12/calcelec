@@ -31,7 +31,34 @@ fn station_is_one_atomic_edit_and_undo_redo_preserve_shared_history() {
         .commit(&mut p, "Alice", "Nouveau poste", operations)
         .unwrap();
     let created = p.network().unwrap();
-    assert_eq!(created.objects.len(), before.objects.len() + 3);
+    assert_eq!(created.objects.len(), before.objects.len() + 4);
+    let station = created
+        .objects
+        .values()
+        .find(|o| matches!(o.equipment, Equipment::Station))
+        .unwrap();
+    assert!(matches!(
+        station.geometry,
+        calcelec::geometry::Geometry::Point(_)
+    ));
+    assert_eq!(
+        created
+            .objects
+            .values()
+            .filter(|o| o.container == Some(station.id))
+            .count(),
+        3
+    );
+    assert!(
+        created
+            .objects
+            .values()
+            .filter(|o| o.container == Some(station.id))
+            .all(|o| {
+                matches!(o.geometry, calcelec::geometry::Geometry::Unlocated)
+                    && o.diagram_position.is_some()
+            })
+    );
     assert_eq!(p.changes.len(), 1);
     assert!(history.can_undo(&p));
     history.undo(&mut p, "Alice").unwrap();
@@ -45,6 +72,73 @@ fn station_is_one_atomic_edit_and_undo_redo_preserve_shared_history() {
         remote.apply(delta.clone()).unwrap();
     }
     assert_eq!(remote, p);
+}
+
+#[test]
+fn internal_station_switch_is_versionable_and_not_geographic() {
+    let mut network = rural_example();
+    let operations = editor::placement(
+        &network,
+        Placement::Station,
+        Coordinate(5_000.0, 1_000.0),
+        None,
+    )
+    .unwrap();
+    let station = operations
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::Create { object } if matches!(object.equipment, Equipment::Station) => {
+                Some(object.id)
+            }
+            _ => None,
+        })
+        .unwrap();
+    for operation in operations {
+        let Operation::Create { object } = operation else {
+            unreachable!()
+        };
+        network.objects.insert(object.id, object);
+    }
+    let hta = network
+        .objects
+        .values()
+        .find(|o| {
+            o.container == Some(station)
+                && matches!(o.equipment, Equipment::Bus { voltage_v } if voltage_v == 20_000.0)
+        })
+        .unwrap()
+        .id;
+    let Operation::Create { object: second } =
+        editor::internal_bus(&network, station, 20_000.0, Coordinate(-120.0, 80.0)).unwrap()
+    else {
+        unreachable!()
+    };
+    let second_id = second.id;
+    network.objects.insert(second.id, second);
+    let Operation::Create { object: switch } = editor::internal_switch(
+        &network,
+        station,
+        Some(hta),
+        Some(second_id),
+        Coordinate(-120.0, 40.0),
+    )
+    .unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(switch.container, Some(station));
+    assert!(matches!(
+        switch.geometry,
+        calcelec::geometry::Geometry::Unlocated
+    ));
+    assert!(matches!(
+        switch.equipment,
+        Equipment::Switch {
+            installation: SwitchInstallation::StationInternal,
+            ..
+        }
+    ));
+    network.objects.insert(switch.id, switch);
+    network.validate().unwrap();
 }
 #[test]
 fn electrical_reconnection_and_geography_are_independent_and_reversible() {
@@ -409,4 +503,30 @@ fn new_equipment_operation_cannot_be_mislabeled_as_schema_two() {
     change.schema_version = 2;
     assert!(p.apply(change).is_err());
     assert_eq!(p, before);
+}
+
+#[test]
+fn schema_five_migrates_but_cannot_claim_internal_world_operations() {
+    let original = Project::new(rural_example()).unwrap();
+    let mut value = serde_json::to_value(&original).unwrap();
+    value["schema_version"] = 5.into();
+    let migrated = Project::from_json(&value.to_string()).unwrap();
+    assert_eq!(migrated.root, original.root);
+    assert_eq!(migrated.id, original.id);
+    assert_eq!(migrated.schema_version, SCHEMA_VERSION);
+
+    let id = bus(&original.root, 400.0);
+    let mut invalid = original.prepare(
+        "Test",
+        "Position interne",
+        vec![Operation::SetInternalPlacement {
+            id,
+            container: None,
+            diagram_position: None,
+        }],
+    );
+    invalid.schema_version = 5;
+    let mut target = original.clone();
+    assert!(target.apply(invalid).is_err());
+    assert_eq!(target, original);
 }
