@@ -245,8 +245,9 @@ Une collection regroupe ces documents avec `schema_version`, `project_id` et
 dans la même transaction que le réseau lors d'un enregistrement d'espace de
 travail. Elle ne modifie toujours pas les identifiants de versions électriques.
 
-Le résultat `radial-sequence-fault-0.1` reste lui aussi séparé du projet. Il
-enregistre options, version du moteur, impédances de séquence, IccBmin, 3I0
+Le résultat `radial-sequence-fault-0.2` reste lui aussi séparé du projet. Il
+enregistre options, version du moteur, impédances de séquence, IccBmin, Icc3
+minimal/maximal, 3I0
 optionnel et contrôles de seuil. Un contrôle résiduel distingue explicitement
 `minimum_detection` de `maximum_admissible` ; une valeur non calculable est
 `null`, jamais zéro. Voir [le contrat du calcul de défaut](calcul-court-circuit.md).

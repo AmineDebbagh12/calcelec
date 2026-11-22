@@ -53,6 +53,7 @@ fn metric_label(metric: MetricKind) -> &'static str {
         MetricKind::NegativeSequence => "Taux de tension inverse",
         MetricKind::NeutralDisplacement => "Déplacement du neutre",
         MetricKind::MinimumShortCircuit => "IccBmin minimal",
+        MetricKind::MaximumThreePhaseShortCircuit => "Icc3 maximal",
         MetricKind::MinimumResidualDetection => "3I0 minimal de détection",
         MetricKind::MaximumResidualCurrent => "3I0 maximal admissible",
     }
@@ -139,7 +140,7 @@ fn required_bus_choice(ui: &mut egui::Ui, network: &Network, label: &str, value:
 enum CalculationResult {
     Balanced(StudyResult),
     Unbalanced(calcelec::unbalanced::StudyResult),
-    Screening(ScreeningReport),
+    Screening(Box<ScreeningReport>),
 }
 struct CalculationTask {
     receiver: mpsc::Receiver<std::result::Result<CalculationResult, String>>,
@@ -1185,7 +1186,7 @@ impl Desktop {
                     report
                 }
             })
-            .map(CalculationResult::Screening)
+            .map(|report| CalculationResult::Screening(Box::new(report)))
             .map_err(|error| error.to_string());
             let _ = sender.send(result);
         });
@@ -1376,7 +1377,7 @@ impl Desktop {
                 };
                 self.error = report.status != ScreeningStatus::Compliant;
                 self.results_view = true;
-                self.screening_report = Some(report);
+                self.screening_report = Some(*report);
             }
             Ok(_) => {
                 self.error = false;
@@ -2021,6 +2022,7 @@ impl Desktop {
                         "Situation",
                         "Verdict",
                         "IccBmin réseau",
+                        "Icc3 maximal",
                         "3I0 maximal",
                         "Contraintes",
                     ] {
@@ -2038,6 +2040,10 @@ impl Desktop {
                         ui.label(case.result.as_ref().map_or_else(
                             || "—".into(),
                             |result| format!("{:.2} A", result.minimum_icc_b_a),
+                        ));
+                        ui.label(case.result.as_ref().map_or_else(
+                            || "—".into(),
+                            |result| format!("{:.2} A", result.maximum_icc_three_a),
                         ));
                         ui.label(
                             case.result
@@ -2061,12 +2067,17 @@ impl Desktop {
                     ui.strong(&case.scenario_name);
                     for assessment in &result.protection_assessments {
                         ui.label(format!(
-                            "{} · IccBmin {:.2} A, marge {} · 3I0 {}, marge {}",
+                            "{} · IccBmin {:.2} A, marge {} · Icc3max {:.2} A, marge {} · 3I0 {}, marge {}",
                             assessment.name,
                             assessment.icc_b_min_a,
                             assessment
                                 .icc_b_margin_a
                                 .map_or_else(|| "—".into(), |value| format!("{value:+.2} A"),),
+                            assessment.icc_three_max_a,
+                            assessment.icc_three_margin_a.map_or_else(
+                                || "—".into(),
+                                |value| format!("{value:+.2} A"),
+                            ),
                             assessment.three_i0_a.map_or_else(
                                 || "non évalué".into(),
                                 |value| format!("{value:.2} A"),
@@ -3224,6 +3235,7 @@ mod tests {
                 name: "Départ rural".into(),
                 bus_id,
                 minimum_icc_b_a: Some(2_000.0),
+                maximum_icc_three_a: None,
                 residual: Some(calcelec::short_circuit::ResidualRequirement {
                     criterion: calcelec::short_circuit::ResidualCriterion::MaximumAdmissible,
                     threshold_a: 2_500.0,

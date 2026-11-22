@@ -38,6 +38,7 @@ pub enum MetricKind {
     NegativeSequence,
     NeutralDisplacement,
     MinimumShortCircuit,
+    MaximumThreePhaseShortCircuit,
     MinimumResidualDetection,
     MaximumResidualCurrent,
 }
@@ -655,6 +656,20 @@ fn fault_case(
                 value: assessment.icc_b_min_a,
                 limit,
                 margin: assessment.icc_b_min_a - limit,
+                unit: "A".into(),
+            };
+            add_fault_dimension(report, scenario, &constraint);
+            if constraint.margin < 0.0 {
+                case.constraints.push(constraint);
+            }
+        }
+        if let Some(limit) = assessment.maximum_icc_three_threshold_a {
+            let constraint = Constraint {
+                object_id: assessment.bus_id,
+                metric: MetricKind::MaximumThreePhaseShortCircuit,
+                value: assessment.icc_three_max_a,
+                limit,
+                margin: limit - assessment.icc_three_max_a,
                 unit: "A".into(),
             };
             add_fault_dimension(report, scenario, &constraint);

@@ -209,6 +209,7 @@ fn fault_requirements_join_the_global_verdict_without_fake_pq_provenance() {
                 name: "Départ producteur".into(),
                 bus_id: hta_bus,
                 minimum_icc_b_a: Some(100_000.0),
+                maximum_icc_three_a: Some(1.0),
                 residual: Some(ResidualRequirement {
                     criterion: ResidualCriterion::MaximumAdmissible,
                     threshold_a: 1.0,
@@ -227,6 +228,11 @@ fn fault_requirements_join_the_global_verdict_without_fake_pq_provenance() {
         case.metric == MetricKind::MinimumShortCircuit
             && case.scenario_name == "Réseau de base"
             && case.scenario_id.is_none()
+            && case.constrained
+    }));
+    assert!(report.dimensioning_cases.iter().any(|case| {
+        case.metric == MetricKind::MaximumThreePhaseShortCircuit
+            && case.scenario_name == "Réseau de base"
             && case.constrained
     }));
 }
@@ -259,6 +265,7 @@ fn unavailable_three_i0_prevents_a_compliant_fault_verdict() {
                 name: "Protection BT".into(),
                 bus_id: terminal,
                 minimum_icc_b_a: None,
+                maximum_icc_three_a: None,
                 residual: Some(ResidualRequirement {
                     criterion: ResidualCriterion::MaximumAdmissible,
                     threshold_a: 2_500.0,

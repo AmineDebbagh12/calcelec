@@ -8,13 +8,20 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
-pub const SOLVER_VERSION: &str = "radial-sequence-fault-0.1";
+pub const SOLVER_VERSION: &str = "radial-sequence-fault-0.2";
+
+fn default_voltage_factor_max() -> f64 {
+    1.1
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
     /// Minimum voltage factor applied to the nominal line-to-line voltage.
     pub voltage_factor_min: f64,
+    /// Maximum voltage factor used for the three-phase maximum-current case.
+    #[serde(default = "default_voltage_factor_max")]
+    pub voltage_factor_max: f64,
     /// Impedance at the fault point, used once for phase-phase and three times for phase-earth.
     pub fault_impedance_ohm: Impedance,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -25,6 +32,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             voltage_factor_min: 0.95,
+            voltage_factor_max: default_voltage_factor_max(),
             fault_impedance_ohm: Impedance::ZERO,
             protection_requirements: vec![],
         }
@@ -39,6 +47,14 @@ impl Options {
         {
             return Err(Error::Invalid(
                 "facteur de tension minimal fini, positif et inférieur ou égal à 1,2 requis".into(),
+            ));
+        }
+        if !self.voltage_factor_max.is_finite()
+            || self.voltage_factor_max < self.voltage_factor_min
+            || self.voltage_factor_max > 1.2
+        {
+            return Err(Error::Invalid(
+                "facteur de tension maximal fini, supérieur ou égal au facteur minimal et inférieur ou égal à 1,2 requis".into(),
             ));
         }
         self.fault_impedance_ohm.validate()?;
@@ -72,6 +88,9 @@ pub struct ProtectionRequirement {
     pub bus_id: Id,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_icc_b_a: Option<f64>,
+    /// Maximum three-phase current accepted by the protected equipment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_icc_three_a: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub residual: Option<ResidualRequirement>,
 }
@@ -81,6 +100,9 @@ impl ProtectionRequirement {
         if self.name.trim().is_empty()
             || self
                 .minimum_icc_b_a
+                .is_some_and(|value| !value.is_finite() || value <= 0.0)
+            || self
+                .maximum_icc_three_a
                 .is_some_and(|value| !value.is_finite() || value <= 0.0)
             || self
                 .residual
@@ -123,6 +145,10 @@ pub struct BusFaultResult {
     pub zero_sequence: Option<SequenceImpedance>,
     /// Minimum phase-phase short-circuit current at the fault point.
     pub icc_b_min_a: f64,
+    /// Three-phase current with the minimum voltage factor.
+    pub icc_three_min_a: f64,
+    /// Three-phase current with the maximum voltage factor.
+    pub icc_three_max_a: f64,
     /// Residual current for a phase-earth fault; equal to three times I0.
     pub three_i0_a: Option<f64>,
     pub earth_fault_limitation: Option<String>,
@@ -134,6 +160,10 @@ pub struct ShortCircuitResult {
     pub buses: Vec<BusFaultResult>,
     pub minimum_icc_b_bus: Id,
     pub minimum_icc_b_a: f64,
+    pub minimum_icc_three_bus: Id,
+    pub minimum_icc_three_a: f64,
+    pub maximum_icc_three_bus: Id,
+    pub maximum_icc_three_a: f64,
     pub maximum_three_i0_bus: Option<Id>,
     pub maximum_three_i0_a: Option<f64>,
     pub protection_assessments: Vec<ProtectionAssessment>,
@@ -150,6 +180,11 @@ pub struct ProtectionAssessment {
     /// Positive means that the minimum phase-fault requirement is met.
     pub icc_b_margin_a: Option<f64>,
     pub icc_b_passed: Option<bool>,
+    pub icc_three_max_a: f64,
+    pub maximum_icc_three_threshold_a: Option<f64>,
+    /// Positive means that the maximum three-phase current stays below the limit.
+    pub icc_three_margin_a: Option<f64>,
+    pub icc_three_passed: Option<bool>,
     pub three_i0_a: Option<f64>,
     pub residual_criterion: Option<ResidualCriterion>,
     pub residual_threshold_a: Option<f64>,
@@ -474,6 +509,17 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
         }
         let prefault_ll = voltage_v * options.voltage_factor_min;
         let icc_b_min_a = prefault_ll / line_line_denominator.abs();
+        let three_phase_denominator = positive[node] + fault;
+        if three_phase_denominator.abs() <= 1e-15 || !three_phase_denominator.finite() {
+            return Err(Error::Invalid(format!(
+                "{} : impédance de défaut triphasé nulle ou non finie",
+                network.objects[&bus].name
+            )));
+        }
+        let icc_three_min_a = voltage_v * options.voltage_factor_min
+            / (3.0_f64.sqrt() * three_phase_denominator.abs());
+        let icc_three_max_a = voltage_v * options.voltage_factor_max
+            / (3.0_f64.sqrt() * three_phase_denominator.abs());
         let (three_i0_a, limitation) = match zero[node] {
             Some(zero) => {
                 let denominator = positive[node] + negative[node] + zero + fault * 3.0;
@@ -503,6 +549,8 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
             negative_sequence: negative[node].into(),
             zero_sequence: zero[node].map(Into::into),
             icc_b_min_a,
+            icc_three_min_a,
+            icc_three_max_a,
             three_i0_a,
             earth_fault_limitation: limitation,
         });
@@ -515,6 +563,14 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
         .iter()
         .filter_map(|result| result.three_i0_a.map(|current| (result.bus_id, current)))
         .max_by(|left, right| left.1.total_cmp(&right.1));
+    let minimum_three = results
+        .iter()
+        .min_by(|left, right| left.icc_three_min_a.total_cmp(&right.icc_three_min_a))
+        .expect("validated non-empty network");
+    let maximum_three = results
+        .iter()
+        .max_by(|left, right| left.icc_three_max_a.total_cmp(&right.icc_three_max_a))
+        .expect("validated non-empty network");
     let mut protection_assessments = vec![];
     for requirement in &options.protection_requirements {
         let bus = results
@@ -529,6 +585,9 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
         let icc_b_margin = requirement
             .minimum_icc_b_a
             .map(|threshold| bus.icc_b_min_a - threshold);
+        let icc_three_margin = requirement
+            .maximum_icc_three_a
+            .map(|threshold| threshold - bus.icc_three_max_a);
         let (criterion, residual_threshold, residual_margin, residual_passed) =
             match (&requirement.residual, bus.three_i0_a) {
                 (Some(residual), Some(current)) => {
@@ -558,6 +617,10 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
             minimum_icc_b_threshold_a: requirement.minimum_icc_b_a,
             icc_b_margin_a: icc_b_margin,
             icc_b_passed: icc_b_margin.map(|margin| margin >= 0.0),
+            icc_three_max_a: bus.icc_three_max_a,
+            maximum_icc_three_threshold_a: requirement.maximum_icc_three_a,
+            icc_three_margin_a: icc_three_margin,
+            icc_three_passed: icc_three_margin.map(|margin| margin >= 0.0),
             three_i0_a: bus.three_i0_a,
             residual_criterion: criterion,
             residual_threshold_a: residual_threshold,
@@ -568,12 +631,17 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
     Ok(ShortCircuitResult {
         minimum_icc_b_bus: minimum.bus_id,
         minimum_icc_b_a: minimum.icc_b_min_a,
+        minimum_icc_three_bus: minimum_three.bus_id,
+        minimum_icc_three_a: minimum_three.icc_three_min_a,
+        maximum_icc_three_bus: maximum_three.bus_id,
+        maximum_icc_three_a: maximum_three.icc_three_max_a,
         maximum_three_i0_bus: maximum_earth.map(|value| value.0),
         maximum_three_i0_a: maximum_earth.map(|value| value.1),
         protection_assessments,
         buses: results,
         assumptions: vec![
-            "Calcul initial radial par réseaux de séquence ; IccBmin = cmin·Un/|Z1+Z2+Zf| et 3I0 = √3·cmin·Un/|Z1+Z2+Z0+3Zf|.".into(),
+            "Calcul radial par réseaux de séquence ; IccBmin = cmin·Un/|Z1+Z2+Zf|, Icc3 = c·Un/(√3·|Z1+Zf|) et 3I0 = √3·cmin·Un/|Z1+Z2+Z0+3Zf|.".into(),
+            "Les cas triphasés minimal et maximal utilisent le même équivalent de Thévenin avec cmin/cmax ; une impédance amont différente doit être fournie par une hypothèse de source distincte.".into(),
             "Les impédances de source fournies sont supposées correspondre au cas minimal étudié ; charges et contributions des producteurs sont négligées.".into(),
             "Les lignes ABCN conservent IccBmin mais leur défaut terre reste non publié tant que le partage exact neutre/terre n'est pas intégré au moteur de défaut.".into(),
             "Les admittances shunt, courants capacitifs homopolaires, mailles, sources multiples et protections temporisées ne sont pas encore couverts.".into(),

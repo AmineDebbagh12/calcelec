@@ -6,9 +6,9 @@ HTA/BT, avec la France et Enedis comme référence métier.
 **État : prototype avec toolbox géographique, modélisation, partage et répartition de puissance AC
 équilibrée sur réseaux radiaux, plus un moteur déséquilibré ABC/ABCN couvrant
 les réseaux radiaux ou faiblement maillés et les transformateurs Dyn/Yzn HTA/BT.
-Un premier moteur radial de court-circuit publie IccBmin, 3I0 et les marges de
+Un moteur radial de court-circuit publie IccBmin, Icc3 min/max, 3I0 et les marges de
 protection ; son périmètre IEC 60909 reste à étendre.**
-La version de développement courante est **V0.21**.
+La version de développement courante est **V0.22**.
 Le périmètre de la V1 reste décrit dans le [cadrage](docs/cadrage-fonctionnel.md).
 
 ## Lancer l'application
@@ -109,6 +109,12 @@ contraintes et un rapport synthétique Markdown, en complément du JSON complet.
 Le [contrat de persistance et de restitution](docs/resultats-et-rapports.md)
 précise les garanties et les limites du jalon.
 
+En V0.22, le moteur de défaut ajoute le courant triphasé Icc3 avec facteurs de
+tension minimal et maximal. Il publie les extrema du réseau et permet de vérifier
+un plafond d'Icc3 par protection, intégré au verdict multi-situations. Cette
+première séparation min/max conserve le même équivalent de Thévenin ; une autre
+puissance de court-circuit amont doit être décrite par une hypothèse de source.
+
 Le bouton **Vérifier toutes les situations** calcule toute la collection (et,
 au choix, le réseau de base). Il ne compare pas les scénarios deux à deux : il
 rend un verdict conforme/en contrainte/non calculable pour chacun, puis un
@@ -116,7 +122,7 @@ verdict global conservateur. Le rapport donne les dépassements de tension et de
 charge ainsi que, pour chaque ouvrage et grandeur, la situation dimensionnante.
 Il est exportable en JSON et les ouvrages contraints apparaissent en rouge sur
 la carte. Une situation non calculable interdit de conclure à la conformité.
-Le même rapport peut intégrer IccBmin, 3I0 et leurs marges : cocher
+Le même rapport peut intégrer IccBmin, Icc3, 3I0 et leurs marges : cocher
 **Inclure IccBmin et 3I0**, puis charger par exemple
 `examples/fault-study-rural.json`. Le réseau de base couvre les scénarios P/Q
 purs ; chaque scénario modifiant l'exploitation possède son propre calcul de
@@ -311,8 +317,8 @@ export plutôt que générer un autre exemple.
 
 Les [scénarios de charge et production](docs/scenarios-etude.md) appliquent des
 coefficients globaux et des exceptions compactes sans modifier le réseau de base.
-Le [premier moteur de court-circuit](docs/calcul-court-circuit.md) détaille les
-formules, les contrôles IccBmin/3I0 et les limites actuelles.
+Le [moteur de court-circuit](docs/calcul-court-circuit.md) détaille les
+formules, les contrôles IccBmin/Icc3/3I0 et les limites actuelles.
 
 ## Vérification
 
@@ -343,7 +349,7 @@ projection du neutre métallique vers le modèle de retour de terre pandapower.
   les moteurs suivants ; compléter les modèles homopolaires et de convertisseurs.
 - Étendre la comparaison indépendante aux modèles de neutre/terre, Yzn et aux
   topologies maillées ; compléter le moteur de défaut par les shunts homopolaires,
-  cas min/max IEC 60909, contributions et défauts triphasés.
+  corrections min/max IEC 60909, contributions, mailles et défauts biphasés-terre.
 - Enrichir le catalogue V0.20 avec des modèles détaillés validés par conducteur,
   conditions thermiques, neutres et essais transformateurs issus de sources métier.
 - Ajouter le déplacement groupé des postes, l’ajustement des tracés incidents

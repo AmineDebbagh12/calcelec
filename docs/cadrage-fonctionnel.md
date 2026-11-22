@@ -410,7 +410,7 @@ en zones galvaniques ancrées à la source ou au secondaire Dyn/Yzn. L'ancrage
 source accepte désormais une impédance complexe non nulle. Les modèles de sol
 détaillés et les mailles traversant des transformateurs restent à développer.
 Un premier moteur de défaut radial exploite maintenant les réseaux de séquence
-pour publier IccBmin et 3I0 ; il ne couvre pas encore tout le domaine IEC 60909.
+pour publier IccBmin, Icc3 min/max et 3I0 ; il ne couvre pas encore tout le domaine IEC 60909.
 Voir le [premier jalon ABCN](calcul-desequilibre.md) pour ses limites précises.
 Voir le [modèle électrique détaillé](modele-electrique.md) pour les conventions
 et les données encore à compléter.
@@ -430,7 +430,7 @@ périmètre d'un futur jalon ; elles ne sont pas encore représentées dans le f
 | A bis — Contrat de données | Objets, instantanés, versions et lots documentés | Socle opérationnel ; compacité et montée en charge encore à mesurer |
 | B — Régime permanent équilibré | Moteur utilisable sans interface | Radial opérationnel ; le diagnostic de topologie est partagé, mais le calcul équilibré maillé reste à couvrir |
 | C — Distribution déséquilibrée | Phases, neutre et transformateurs | ABCN radial et faiblement maillé, terres multi-zones, neutre source impédant, groupes Dyn/Yzn et cas rural détaillé disponibles ; comparaison pandapower disponible sur le sous-domaine commun, neutre/terre externe et mailles générales à compléter |
-| D — Courts-circuits | Méthode et modèles du périmètre retenu | Première version radiale IccBmin/3I0 et marges intégrée au verdict global ; shunts homopolaires, cas IEC complets, contributions et mailles à ajouter |
+| D — Courts-circuits | Méthode et modèles du périmètre retenu | V0.22 : IccBmin, Icc3 min/max, 3I0 et marges intégrés au verdict global ; shunts homopolaires, cas IEC complets, contributions et mailles à ajouter |
 | D bis — Exploitation et protection inter-départs (V2) | Départs par demi-rame, reprises automatiques, Icctri G, Iccbi G et réglage du départ producteur | Détecter les départs radiaux issus des transformateurs du poste source et leurs départs secourants ; calculer automatiquement chaque configuration de reprise, puis les défauts inter-départs et contributions des producteurs |
 | E — Application V1 | Cas d'étude, résultats, enveloppes et exports | Scénarios, vérification globale et contraintes Icc disponibles ; V0.21 ajoute l'archivage SQLite versionné, le CSV de contraintes et le rapport Markdown ; modèles de rapport et cas d'étude structurés à compléter |
 | E aéro — Interrupteurs aériens HTA | Organes de coupure géographiques externes | Réalisé en V0.19 : placement HTA, catégorie persistée, symbole ouvert/fermé, état versionné, calculs et diagnostic topologique ; aucun objet interne de poste anticipé |
@@ -447,8 +447,9 @@ périmètre d'un futur jalon ; elles ne sont pas encore représentées dans le f
    maillé aux topologies générales et au moteur équilibré ; le diagnostic des
    îlots, points de coupure et mailles effectivement fermées est désormais disponible.
 3. **Étendre D — courts-circuits** : confronter le sous-ensemble actuel à
-   l'IEC 60909-0:2026, puis ajouter défauts triphasés, shunts et courants
-   capacitifs homopolaires, cas min/max, contributions et mailles.
+   l'IEC 60909-0:2026 ; Icc3 min/max est disponible depuis la V0.22, puis ajouter
+   défauts biphasés-terre, shunts et courants capacitifs homopolaires,
+   corrections min/max, contributions et mailles.
 4. **E aéro réalisé en V0.19 — interrupteurs aériens HTA** : placement
    géographique, raccordements, symbolisation, état versionné et calculs sont intégrés,
    sans modéliser prématurément les interrupteurs internes aux postes.

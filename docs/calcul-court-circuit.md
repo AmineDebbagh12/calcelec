@@ -1,10 +1,11 @@
-# Premier moteur de court-circuit — IccBmin et 3I0
+# Moteur de court-circuit radial — IccBmin, Icc3 et 3I0
 
-Moteur : `radial-sequence-fault-0.1`, dans `src/short_circuit.rs`.
+Moteur : `radial-sequence-fault-0.2`, dans `src/short_circuit.rs`.
 
 Ce premier sous-ensemble calcule, à chaque jeu de barres d'un réseau radial :
 
 - le courant minimal de défaut biphasé `IccBmin` ;
+- le courant triphasé `Icc3` avec facteurs de tension minimal et maximal ;
 - le courant résiduel d'un défaut monophasé-terre, égal à `3I0`, lorsque le
   chemin homopolaire est représentable ;
 - les impédances de Thévenin directe, inverse et homopolaire utilisées ;
@@ -13,26 +14,33 @@ Ce premier sous-ensemble calcule, à chaque jeu de barres d'un réseau radial :
 
 Il prépare une implémentation IEC 60909 mais ne revendique pas encore la
 conformité complète à l'IEC 60909-0:2026. Il manque notamment les corrections
-normatives d'impédance, les contributions des machines et convertisseurs, les
-défauts triphasés, le courant de choc, les effets thermiques et plusieurs cas
-min/max. La norme 2026 couvre les courts-circuits équilibrés et déséquilibrés
+normatives d'impédance, les contributions des machines et convertisseurs, le
+courant de choc, les effets thermiques et les équivalents d'impédance distincts
+pour tous les cas min/max. La norme 2026 couvre les courts-circuits équilibrés et déséquilibrés
 des réseaux triphasés BT et HT à 50 ou 60 Hz ; son domaine public est décrit par
 la [fiche IEC officielle](https://webstore.iec.ch/en/publication/68454).
 
-## Formules du jalon 0.1
+## Formules du jalon 0.2
 
 Avec `Un` la tension nominale composée, `cmin` le facteur de tension minimal,
 `Zf` l'impédance du défaut et les impédances de Thévenin au point étudié :
 
 ```text
 IccBmin = cmin × Un / |Z1 + Z2 + Zf|
+Icc3    = c × Un / (sqrt(3) × |Z1 + Zf|)
 3I0     = sqrt(3) × cmin × Un / |Z1 + Z2 + Z0 + 3 Zf|
 ```
 
-La valeur par défaut de `cmin` est 0,95. Elle reste une option explicite et ne
+Les valeurs par défaut sont `cmin = 0,95` et `cmax = 1,10`. Elles restent des
+options explicites et ne
 doit pas être interprétée comme une valeur universelle Enedis ou IEC. Les
 impédances de source fournies doivent correspondre au cas minimal que l'étude
 cherche à représenter.
+
+Dans cette version, Icc3 min et max utilisent le même réseau de Thévenin et ne
+diffèrent que par le facteur `c`. Pour représenter une puissance de court-circuit
+amont différente, l'étude doit fournir une autre hypothèse Z1 de source. Il ne
+s'agit donc pas encore d'une automatisation normative complète des cas IEC min/max.
 
 Les matrices de lignes ABC transposées sont converties en séquences :
 `Z1 = Zpropre − Zmutuelle` et `Z0 = Zpropre + 2 Zmutuelle`. Les transformateurs
@@ -52,6 +60,8 @@ prochaine extension importante.
 Une exigence peut définir :
 
 - `minimum_icc_b_a` : `IccBmin` doit être supérieur ou égal à ce seuil ;
+- `maximum_icc_three_a` : `Icc3max` doit rester inférieur ou égal au pouvoir
+  admissible retenu ;
 - un seuil résiduel `minimum_detection` : `3I0` doit atteindre le seuil de prise
   en compte de la protection ;
 - un seuil résiduel `maximum_admissible` : `3I0` doit rester inférieur ou égal
@@ -73,7 +83,8 @@ Le fichier de démonstration utilise des seuils pédagogiques non issus d'une
 doctrine Enedis. Sur le cas rural courant, le minimum global `IccBmin` vaut
 environ 2 466,86 A au troisième bus HTA. À cet emplacement, `3I0` vaut environ
 2 235,63 A. Avec les seuils de démonstration 2 000 A et 2 500 A, les marges sont
-respectivement +466,86 A et +264,37 A.
+respectivement +466,86 A et +264,37 A. Icc3max vaut environ 3 298,24 A au même
+jeu de barres et reste sous le plafond pédagogique de 5 000 A.
 
 Le cas analytique à une source vérifie directement les deux formules. Les tests
 du réseau rural contrôlent l'accumulation des impédances de ligne, la séparation
@@ -89,7 +100,7 @@ homopolaire des Dyn et le refus explicite des mailles dans cette première versi
   des réseaux HTA à neutre compensé ou impédant avec départs capacitifs ;
 - pas de coordination temps-courant ni de réglage automatique des protections.
 
-Ces limites sont portées dans chaque résultat afin qu'une valeur 0.1 ne puisse
+Ces limites sont portées dans chaque résultat afin qu'une valeur 0.2 ne puisse
 pas être confondue avec une étude de protection finalisée.
 
 ## Icctri G — jalon ultérieur

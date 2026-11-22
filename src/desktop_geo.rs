@@ -48,6 +48,7 @@ impl MapResults<'_> {
                             | calcelec::screening::MetricKind::NegativeSequence
                             | calcelec::screening::MetricKind::NeutralDisplacement
                             | calcelec::screening::MetricKind::MinimumShortCircuit
+                            | calcelec::screening::MetricKind::MaximumThreePhaseShortCircuit
                             | calcelec::screening::MetricKind::MinimumResidualDetection
                             | calcelec::screening::MetricKind::MaximumResidualCurrent
                     )

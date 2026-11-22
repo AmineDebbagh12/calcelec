@@ -1,5 +1,6 @@
 {
   "voltage_factor_min": 0.95,
+  "voltage_factor_max": 1.1,
   "fault_impedance_ohm": {
     "r": 0.0,
     "x": 0.0
@@ -9,6 +10,7 @@
       "name": "Départ rural — seuils de démonstration",
       "bus_id": "55aea337-69ac-4c7e-b6bd-a19e674183d8",
       "minimum_icc_b_a": 2000.0,
+      "maximum_icc_three_a": 5000.0,
       "residual": {
         "criterion": "maximum_admissible",
         "threshold_a": 2500.0

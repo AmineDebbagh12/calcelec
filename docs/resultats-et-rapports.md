@@ -17,7 +17,7 @@ La vérification multi-situations propose trois restitutions :
 - CSV UTF-8 séparé par des points-virgules : situations, contraintes et cas
   dimensionnants, avec identifiants et noms d'ouvrages ;
 - Markdown : synthèse lisible du verdict, des seuils, des scénarios, des cas
-  dimensionnants et du volet IccBmin/3I0 lorsqu'il est présent.
+  dimensionnants et du volet IccBmin/Icc3/3I0 lorsqu'il est présent.
 
 Les exports refusent d'écraser un fichier existant. Le rapport Markdown constitue
 un premier gabarit technique ; la mise en page métier, les traductions et un

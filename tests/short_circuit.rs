@@ -64,6 +64,7 @@ fn source_only_matches_sequence_closed_forms_for_iccbmin_and_three_i0() {
                 name: "Plafond résiduel".into(),
                 bus_id,
                 minimum_icc_b_a: Some(4_000.0),
+                maximum_icc_three_a: Some(6_500.0),
                 residual: Some(ResidualRequirement {
                     criterion: ResidualCriterion::MaximumAdmissible,
                     threshold_a: 4_100.0,
@@ -73,6 +74,7 @@ fn source_only_matches_sequence_closed_forms_for_iccbmin_and_three_i0() {
                 name: "Seuil de détection".into(),
                 bus_id,
                 minimum_icc_b_a: None,
+                maximum_icc_three_a: None,
                 residual: Some(ResidualRequirement {
                     criterion: ResidualCriterion::MinimumDetection,
                     threshold_a: 4_100.0,
@@ -85,6 +87,17 @@ fn source_only_matches_sequence_closed_forms_for_iccbmin_and_three_i0() {
     let bus = &result.buses[0];
     let z12 = (1.0_f64.powi(2) + 4.0_f64.powi(2)).sqrt();
     near(bus.icc_b_min_a, 0.95 * 20_000.0 / z12, 1e-9);
+    let z1 = (0.5_f64.powi(2) + 2.0_f64.powi(2)).sqrt();
+    near(
+        bus.icc_three_min_a,
+        0.95 * 20_000.0 / (3.0_f64.sqrt() * z1),
+        1e-9,
+    );
+    near(
+        bus.icc_three_max_a,
+        1.1 * 20_000.0 / (3.0_f64.sqrt() * z1),
+        1e-9,
+    );
     let z120 = (2.0_f64.powi(2) + 8.0_f64.powi(2)).sqrt();
     near(
         bus.three_i0_a.unwrap(),
@@ -92,15 +105,28 @@ fn source_only_matches_sequence_closed_forms_for_iccbmin_and_three_i0() {
         1e-9,
     );
     assert_eq!(result.minimum_icc_b_bus, bus.bus_id);
+    assert_eq!(result.minimum_icc_three_bus, bus.bus_id);
+    assert_eq!(result.maximum_icc_three_bus, bus.bus_id);
     assert_eq!(result.maximum_three_i0_bus, Some(bus.bus_id));
     let assessment = &result.protection_assessments[0];
     assert_eq!(assessment.icc_b_passed, Some(true));
+    assert_eq!(assessment.icc_three_passed, Some(true));
     assert_eq!(assessment.residual_passed, Some(true));
     assert!(assessment.icc_b_margin_a.unwrap() > 0.0);
+    assert!(assessment.icc_three_margin_a.unwrap() > 0.0);
     assert!(assessment.residual_margin_a.unwrap() > 0.0);
     let detection = &result.protection_assessments[1];
     assert_eq!(detection.residual_passed, Some(false));
     assert!(detection.residual_margin_a.unwrap() < 0.0);
+}
+
+#[test]
+fn legacy_options_without_maximum_factor_use_the_documented_default() {
+    let options: Options = serde_json::from_str(
+        r#"{"voltage_factor_min":0.95,"fault_impedance_ohm":{"r":0.0,"x":0.0}}"#,
+    )
+    .unwrap();
+    assert_eq!(options.voltage_factor_max, 1.1);
 }
 
 #[test]

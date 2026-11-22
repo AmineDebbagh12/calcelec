@@ -131,6 +131,8 @@ moteur néglige encore charges et contributions des producteurs. Depuis la V0.17
 chaque scénario modifiant l'état de service, une prise ou les hypothèses de source
 est en revanche recalculé séparément pour le défaut. Un critère 3I0 demandé mais non
 calculable rend le verdict global incomplet, jamais conforme.
+Depuis la V0.22, le même volet publie Icc3 minimal/maximal et peut vérifier un
+plafond `maximum_icc_three_a`, propagé dans les contraintes et cas dimensionnants.
 
 Depuis la V0.21, un rapport peut être archivé dans SQLite avec son projet, sa
 version de réseau, son moteur et son contenu JSON complet. Les contraintes et

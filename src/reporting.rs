@@ -102,6 +102,7 @@ fn metric(value: MetricKind) -> &'static str {
         MetricKind::NegativeSequence => "desequilibre_inverse",
         MetricKind::NeutralDisplacement => "deplacement_neutre",
         MetricKind::MinimumShortCircuit => "iccb_minimal",
+        MetricKind::MaximumThreePhaseShortCircuit => "icc3_maximal",
         MetricKind::MinimumResidualDetection => "residuel_detection_minimal",
         MetricKind::MaximumResidualCurrent => "courant_residuel_maximal",
     }
