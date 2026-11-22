@@ -286,6 +286,7 @@ impl MapView {
         if response.drag_started_by(egui::PointerButton::Primary)
             && matches!(tools.mode, MapMode::Move | MapMode::Vertex)
             && let Some(object) = selected.and_then(|id| network.objects.get(&id))
+            && object.container.is_none()
             && let Some(press) = ui.input(|i| i.pointer.press_origin())
         {
             let vertex = if tools.mode == MapMode::Vertex {
@@ -393,7 +394,7 @@ impl MapView {
             } else if !o.in_service {
                 Color32::GRAY
             } else {
-                let low_voltage=o.buses().first().and_then(|id|network.objects.get(id)).is_some_and(|bus|matches!(bus.equipment,Equipment::Bus { voltage_v } if voltage_v<1000.0));
+                let low_voltage=o.buses().first().and_then(|id|network.objects.get(id)).is_some_and(|bus|matches!(bus.equipment,Equipment::Hypernode { voltage_v } if voltage_v<1000.0));
                 if low_voltage {
                     Color32::from_rgb(90, 190, 235)
                 } else {
@@ -427,7 +428,7 @@ impl MapView {
         for o in network
             .objects
             .values()
-            .filter(|o| matches!(o.geometry, Geometry::Point(_)))
+            .filter(|o| matches!(o.geometry, Geometry::Point(_)) && o.container.is_none())
         {
             let geometry = self
                 .drag

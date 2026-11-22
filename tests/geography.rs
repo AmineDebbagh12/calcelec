@@ -143,7 +143,7 @@ fn moving_point_does_not_change_connectivity() {
     let bus = before
         .objects
         .values()
-        .find(|o| matches!(o.equipment, Equipment::Bus { .. }))
+        .find(|o| matches!(o.equipment, Equipment::Hypernode { .. }))
         .unwrap()
         .id;
     let delta = p.prepare(

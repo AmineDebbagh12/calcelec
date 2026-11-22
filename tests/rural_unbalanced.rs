@@ -52,7 +52,7 @@ fn complete_rural_case_connects_three_grounded_bt_zones_and_balances_power() {
                 near(sum.magnitude(), 0.0, 1e-9);
                 near(branch.currents_from_a[3].magnitude(), 0.0, 1e-12);
             }
-            Equipment::Line { from, .. } if matches!(network.objects[&from].equipment, Equipment::Bus { voltage_v } if voltage_v > 1000.0) =>
+            Equipment::Line { from, .. } if matches!(network.objects[&from].equipment, Equipment::Hypernode { voltage_v } if voltage_v > 1000.0) =>
             {
                 hta_line_count += 1;
                 near(branch.currents_a[3].magnitude(), 0.0, 1e-12);

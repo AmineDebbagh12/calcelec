@@ -17,7 +17,7 @@ fn near(actual: f64, expected: f64, tolerance: f64) {
 fn source_only() -> Network {
     let mut bus = Object::new(
         "Bus HTA",
-        Equipment::Bus {
+        Equipment::Hypernode {
             voltage_v: 20_000.0,
         },
     );
@@ -55,7 +55,7 @@ fn source_only_matches_sequence_closed_forms_for_iccbmin_and_three_i0() {
     let bus_id = network
         .objects
         .values()
-        .find(|object| matches!(object.equipment, Equipment::Bus { .. }))
+        .find(|object| matches!(object.equipment, Equipment::Hypernode { .. }))
         .unwrap()
         .id;
     let options = Options {

@@ -17,8 +17,8 @@ pub enum Placement {
 impl Placement {
     pub fn label(self) -> &'static str {
         match self {
-            Self::BusHta => "Nœud HTA",
-            Self::BusBt => "Nœud BT",
+            Self::BusHta => "Hypernœud HTA",
+            Self::BusBt => "Hypernœud BT",
             Self::Station => "Poste HTA/BT",
             Self::Load => "Consommation",
             Self::Generator => "Production PV",
@@ -35,8 +35,8 @@ pub enum BranchKind {
 
 fn bus(network: &Network, id: Option<Id>) -> Result<&Object> {
     id.and_then(|id| network.objects.get(&id))
-        .filter(|o| matches!(o.equipment, Equipment::Bus { .. }))
-        .ok_or_else(|| Error::Invalid("choisir un jeu de barres de raccordement".into()))
+        .filter(|o| matches!(o.equipment, Equipment::Hypernode { .. }))
+        .ok_or_else(|| Error::Invalid("choisir un hypernœud de raccordement".into()))
 }
 fn located_bus(network: &Network, id: Option<Id>) -> Result<&Object> {
     let object = bus(network, id)?;
@@ -86,11 +86,16 @@ pub fn placement(
         station.geometry = Geometry::Point(point);
         let mut hta = Object::new(
             &format!("{name} — HTA"),
-            Equipment::Bus { voltage_v: 20000.0 },
+            Equipment::Hypernode { voltage_v: 20000.0 },
         );
+        hta.geometry = Geometry::Point(point);
         hta.container = Some(station.id);
         hta.diagram_position = Some(Coordinate(-120.0, 0.0));
-        let mut bt = Object::new(&format!("{name} — BT"), Equipment::Bus { voltage_v: 400.0 });
+        let mut bt = Object::new(
+            &format!("{name} — BT"),
+            Equipment::Hypernode { voltage_v: 400.0 },
+        );
+        bt.geometry = Geometry::Point(point);
         bt.container = Some(station.id);
         bt.diagram_position = Some(Coordinate(120.0, 0.0));
         let mut transformer = Object::new(
@@ -107,8 +112,8 @@ pub fn placement(
         objects.extend([station, hta, bt, transformer]);
     } else {
         let equipment = match kind {
-            Placement::BusHta => Equipment::Bus { voltage_v: 20000.0 },
-            Placement::BusBt => Equipment::Bus { voltage_v: 400.0 },
+            Placement::BusHta => Equipment::Hypernode { voltage_v: 20000.0 },
+            Placement::BusBt => Equipment::Hypernode { voltage_v: 400.0 },
             Placement::Load => Equipment::Load {
                 bus: bus(network, attachment)?.id,
                 p_w: 10000.0,
@@ -202,7 +207,7 @@ pub fn branch(
         ));
     }
     if kind == BranchKind::Switch
-        && !matches!(a.equipment, Equipment::Bus { voltage_v } if voltage_v >= 1_000.0)
+        && !matches!(a.equipment, Equipment::Hypernode { voltage_v } if voltage_v >= 1_000.0)
     {
         return Err(Error::Invalid(
             "un interrupteur aérien doit être raccordé entre deux nœuds HTA".into(),
@@ -224,7 +229,7 @@ pub fn internal_bus(
         Some(Equipment::Station)
     ) {
         return Err(Error::Invalid(
-            "choisir un poste pour créer une borne interne".into(),
+            "choisir un poste pour créer un hypernœud interne".into(),
         ));
     }
     if !voltage_v.is_finite() || voltage_v <= 0.0 {
@@ -232,11 +237,11 @@ pub fn internal_bus(
     }
     let mut object = Object::new(
         &format!(
-            "Borne interne {:.0} V {}",
+            "Hypernœud interne {:.0} V {}",
             voltage_v,
             network.objects.len() + 1
         ),
-        Equipment::Bus { voltage_v },
+        Equipment::Hypernode { voltage_v },
     );
     object.container = Some(station);
     object.diagram_position = Some(position);
@@ -248,7 +253,7 @@ pub fn internal_switch(
     station: Id,
     from: Option<Id>,
     to: Option<Id>,
-    position: Coordinate,
+    _position: Coordinate,
 ) -> Result<Operation> {
     let a = bus(network, from)?;
     let b = bus(network, to)?;
@@ -262,6 +267,12 @@ pub fn internal_switch(
             "un interrupteur de poste exige deux bornes de même tension".into(),
         ));
     }
+    let a_position = a
+        .diagram_position
+        .ok_or_else(|| Error::Invalid(format!("{} : position interne absente", a.name)))?;
+    let b_position = b
+        .diagram_position
+        .ok_or_else(|| Error::Invalid(format!("{} : position interne absente", b.name)))?;
     let mut object = Object::new(
         &format!("Interrupteur poste {}", network.objects.len() + 1),
         Equipment::Switch {
@@ -272,8 +283,41 @@ pub fn internal_switch(
         },
     );
     object.container = Some(station);
-    object.diagram_position = Some(position);
+    // Connectivity determines the symbol position; future routing may add an
+    // explicit offset without changing the electrical endpoints.
+    object.diagram_position = Some(Coordinate(
+        (a_position.0 + b_position.0) / 2.0,
+        (a_position.1 + b_position.1) / 2.0,
+    ));
     Ok(Operation::Create { object })
+}
+
+pub fn geometry_operations(network: &Network, id: Id, geometry: Geometry) -> Vec<Operation> {
+    let mut operations = vec![Operation::SetGeometry {
+        id,
+        geometry: geometry.clone(),
+    }];
+    if matches!(
+        network.objects.get(&id).map(|object| &object.equipment),
+        Some(Equipment::Station)
+    ) && let Geometry::Point(point) = geometry
+    {
+        operations.extend(
+            network
+                .objects
+                .values()
+                .filter(|object| {
+                    object.container == Some(id)
+                        && matches!(object.equipment, Equipment::Hypernode { .. })
+                        && matches!(object.geometry, Geometry::Point(_))
+                })
+                .map(|object| Operation::SetGeometry {
+                    id: object.id,
+                    geometry: Geometry::Point(point),
+                }),
+        );
+    }
+    operations
 }
 
 /// Dependencies are listed explicitly; the caller chooses whether to include them.

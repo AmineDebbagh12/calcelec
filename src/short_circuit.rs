@@ -330,7 +330,9 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
     let buses: Vec<_> = network
         .objects
         .values()
-        .filter(|object| object.in_service && matches!(object.equipment, Equipment::Bus { .. }))
+        .filter(|object| {
+            object.in_service && matches!(object.equipment, Equipment::Hypernode { .. })
+        })
         .map(|object| object.id)
         .collect();
     let index: BTreeMap<_, _> = buses.iter().enumerate().map(|(i, id)| (*id, i)).collect();
@@ -497,7 +499,7 @@ pub fn solve(network: &Network, options: &Options) -> Result<ShortCircuitResult>
     let fault = c(options.fault_impedance_ohm);
     let mut results = vec![];
     for (node, &bus) in buses.iter().enumerate() {
-        let Equipment::Bus { voltage_v } = network.objects[&bus].equipment else {
+        let Equipment::Hypernode { voltage_v } = network.objects[&bus].equipment else {
             unreachable!()
         };
         let line_line_denominator = positive[node] + negative[node] + fault;

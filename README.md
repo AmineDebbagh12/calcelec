@@ -8,7 +8,7 @@ HTA/BT, avec la France et Enedis comme référence métier.
 les réseaux radiaux ou faiblement maillés et les transformateurs Dyn/Yzn HTA/BT.
 Un moteur radial de court-circuit publie IccBmin, Icc3 min/max, 3I0 et les marges de
 protection ; son périmètre IEC 60909 reste à étendre.**
-La version de développement courante est **V0.23**.
+La version de développement courante est **V0.24**.
 Le périmètre de la V1 reste décrit dans le [cadrage](docs/cadrage-fonctionnel.md).
 
 ## Lancer l'application
@@ -43,16 +43,20 @@ du tracé. L'exemple utilise un repère métrique local fictif ; le modèle perm
 aussi de déclarer des coordonnées Lambert-93, sans reprojection. Aucun fond de
 carte externe n'est chargé.
 
-Depuis la V0.23, un poste créé avec la toolbox est un conteneur géographique
-explicite. Son jeu de barres HTA, son jeu de barres BT et son transformateur sont
-des objets électriques placés dans un **monde interne unifilaire**, sans
-géométrie cartographique propre. Sélectionner le poste puis **Ouvrir le monde
-interne** permet de naviguer dans ce schéma, d'ajouter des bornes HTA/BT et de
-poser un interrupteur interne entre deux bornes de même tension. Son état
-ouvert/fermé est versionné comme celui des interrupteurs aériens. Une liaison
-géographique raccordée à une borne interne utilise la position de l'enveloppe du
-poste : déplacer un symbole interne ne change donc ni la carte ni la longueur
-électrique. Les postes des anciens fichiers ne sont pas convertis implicitement.
+Depuis la V0.24, tout ouvrage se raccorde par ses bornes à des **hypernœuds**
+équipotentiels. Les anciens objets `bus` sont migrés sans changer leur UUID et
+les nouveaux exports utilisent `hypernode`. Un hypernœud frontière de poste
+possède une représentation dans le monde interne et une représentation externe
+au point géographique du poste : il s'agit d'une seule identité électrique, pas
+de deux nœuds synchronisés. Déplacer le poste déplace également ses ancrages
+frontière, sans modifier les longueurs électriques.
+
+Sélectionner le poste puis **Ouvrir le monde interne** permet d'ajouter des
+hypernœuds HTA/BT et un interrupteur entre deux hypernœuds de même tension. Les
+ouvrages à deux bornes sont positionnés par leur connectivité : l'interrupteur
+est donc dessiné sur la liaison et suit les hypernœuds. Son état ouvert/fermé est
+versionné comme celui des interrupteurs aériens. Les postes des anciens fichiers
+ne sont pas regroupés implicitement à partir d'objets seulement co-localisés.
 
 Le bouton **Vue unifilaire dérivée** présente la connectivité sans créer une
 seconde disposition à maintenir : les colonnes viennent des raccordements et

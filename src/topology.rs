@@ -28,7 +28,9 @@ pub fn analyze(network: &Network) -> Result<TopologyReport> {
     let buses: Vec<_> = network
         .objects
         .values()
-        .filter(|object| object.in_service && matches!(object.equipment, Equipment::Bus { .. }))
+        .filter(|object| {
+            object.in_service && matches!(object.equipment, Equipment::Hypernode { .. })
+        })
         .map(|object| object.id)
         .collect();
     let index: BTreeMap<_, _> = buses.iter().enumerate().map(|(i, id)| (*id, i)).collect();

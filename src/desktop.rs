@@ -113,7 +113,7 @@ fn bus_choice(ui: &mut egui::Ui, network: &Network, label: &str, value: &mut Opt
             let mut buses: Vec<_> = network
                 .objects
                 .values()
-                .filter(|o| matches!(o.equipment, Equipment::Bus { .. }))
+                .filter(|o| matches!(o.equipment, Equipment::Hypernode { .. }))
                 .collect();
             buses.sort_by_key(|o| &o.name);
             for bus in buses {
@@ -139,7 +139,7 @@ fn station_bus_choice(
     let selected = value
         .and_then(|id| network.objects.get(&id))
         .map(|o| o.name.as_str())
-        .unwrap_or("Choisir une borne interne");
+        .unwrap_or("Choisir un hypernœud interne");
     egui::ComboBox::from_id_salt(("station_bus", station, label))
         .selected_text(format!("{label} : {selected}"))
         .show_ui(ui, |ui| {
@@ -147,7 +147,8 @@ fn station_bus_choice(
                 .objects
                 .values()
                 .filter(|o| {
-                    o.container == Some(station) && matches!(o.equipment, Equipment::Bus { .. })
+                    o.container == Some(station)
+                        && matches!(o.equipment, Equipment::Hypernode { .. })
                 })
                 .collect();
             buses.sort_by_key(|o| &o.name);
@@ -295,7 +296,7 @@ impl Desktop {
             from_bus: None,
             to_bus: None,
             draft: None,
-            equipment: Equipment::Bus { voltage_v: 400.0 },
+            equipment: Equipment::Hypernode { voltage_v: 400.0 },
             technology: None,
             electrical_text: String::new(),
         }
@@ -404,10 +405,11 @@ impl Desktop {
             });
         }
         if self.geometry != object.geometry {
-            operations.push(Operation::SetGeometry {
+            operations.extend(editor::geometry_operations(
+                &self.network,
                 id,
-                geometry: self.geometry.clone(),
-            });
+                self.geometry.clone(),
+            ));
         }
         if self.diagram_position != object.diagram_position {
             operations.push(Operation::SetInternalPlacement {
@@ -482,7 +484,7 @@ impl Desktop {
             }
             MapEvent::SetGeometry { id, geometry } => self.commit_edit(
                 "Modification géographique",
-                vec![Operation::SetGeometry { id, geometry }],
+                editor::geometry_operations(&self.network, id, geometry),
             ),
             MapEvent::Click(point) if self.tool == MapMode::Place => {
                 editor::placement(&self.network, self.placement, point, self.attachment)
@@ -509,7 +511,7 @@ impl Desktop {
         ui.heading("Toolbox");
         if let Some(station) = self.open_station {
             ui.label("Monde interne du poste");
-            if ui.button("Ajouter une borne HTA").clicked() {
+            if ui.button("Ajouter un hypernœud HTA").clicked() {
                 let count = self
                     .network
                     .objects
@@ -525,7 +527,7 @@ impl Desktop {
                 .and_then(|op| self.commit_edit("Ajout d'une borne HTA interne", vec![op]));
                 self.report(r);
             }
-            if ui.button("Ajouter une borne BT").clicked() {
+            if ui.button("Ajouter un hypernœud BT").clicked() {
                 let count = self
                     .network
                     .objects
@@ -545,10 +547,16 @@ impl Desktop {
                 ui,
                 &self.network,
                 station,
-                "Borne amont",
+                "Hypernœud amont",
                 &mut self.from_bus,
             );
-            station_bus_choice(ui, &self.network, station, "Borne aval", &mut self.to_bus);
+            station_bus_choice(
+                ui,
+                &self.network,
+                station,
+                "Hypernœud aval",
+                &mut self.to_bus,
+            );
             if ui
                 .button("Ajouter un interrupteur entre ces bornes")
                 .clicked()
@@ -563,7 +571,7 @@ impl Desktop {
                 .and_then(|op| self.commit_edit("Ajout d'un interrupteur de poste", vec![op]));
                 self.report(r);
             }
-            ui.small("Les bornes doivent appartenir au poste et avoir la même tension. L'état ouvert/fermé se modifie dans les propriétés.");
+            ui.small("Les hypernœuds doivent appartenir au poste et avoir la même tension. L'état ouvert/fermé se modifie dans les propriétés.");
             return;
         }
         if self.geographic {
@@ -976,7 +984,7 @@ impl Desktop {
                                 object.equipment,
                                 Equipment::Load { .. }
                                     | Equipment::Generator { .. }
-                                    | Equipment::Bus { .. }
+                                    | Equipment::Hypernode { .. }
                                     | Equipment::Switch { .. }
                             ) {
                                 return None;
@@ -2590,7 +2598,7 @@ impl Desktop {
                 Equipment::Station => {
                     ui.label("Conteneur géographique du schéma unifilaire interne.");
                 }
-                Equipment::Bus { voltage_v } => {
+                Equipment::Hypernode { voltage_v } => {
                     numeric(ui, "Tension composée nominale (V)", voltage_v)
                 }
                 Equipment::Source { bus, voltage_pu } => {
@@ -2805,7 +2813,7 @@ impl Desktop {
             .network
             .objects
             .values()
-            .filter(|o| matches!(o.equipment, Equipment::Bus { .. }))
+            .filter(|o| matches!(o.equipment, Equipment::Hypernode { .. }))
             .collect();
         buses.sort_by(|a, b| diagram_northing_order(a, b));
         for o in buses {
@@ -2846,7 +2854,8 @@ impl Desktop {
         }
         let mut attachments: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
         for object in self.network.objects.values() {
-            if !matches!(object.equipment, Equipment::Bus { .. }) && object.buses().len() == 1 {
+            if !matches!(object.equipment, Equipment::Hypernode { .. }) && object.buses().len() == 1
+            {
                 attachments
                     .entry(object.buses()[0])
                     .or_default()
@@ -2964,13 +2973,16 @@ impl Desktop {
                 rect.center().y - point.1 as f32,
             )
         };
-        let positions: BTreeMap<Id, Pos2> = self
+        let mut positions: BTreeMap<Id, Pos2> = self
             .network
             .objects
             .values()
-            .filter(|o| o.container == Some(station))
+            .filter(|o| {
+                o.container == Some(station) && matches!(o.equipment, Equipment::Hypernode { .. })
+            })
             .filter_map(|o| o.diagram_position.map(|p| (o.id, to_screen(p))))
             .collect();
+        let mut axes = BTreeMap::new();
         for object in self
             .network
             .objects
@@ -2980,12 +2992,25 @@ impl Desktop {
             if let [from, to] = object.buses().as_slice()
                 && let (Some(a), Some(b)) = (positions.get(from), positions.get(to))
             {
+                let (a, b) = (*a, *b);
                 let color = if object.in_service {
                     Color32::from_rgb(110, 180, 220)
                 } else {
                     Color32::GRAY
                 };
-                painter.line_segment([*a, *b], Stroke::new(2.0, color));
+                let delta = b - a;
+                let direction = if delta.length() > 0.0 {
+                    delta.normalized()
+                } else {
+                    Vec2::X
+                };
+                let normal = Vec2::new(-direction.y, direction.x);
+                let center = a + delta * 0.5;
+                let gap = 14.0_f32.min(delta.length() * 0.3);
+                painter.line_segment([a, center - direction * gap], Stroke::new(2.0, color));
+                painter.line_segment([center + direction * gap, b], Stroke::new(2.0, color));
+                positions.insert(object.id, center);
+                axes.insert(object.id, (direction, normal));
             }
         }
         let mut clicked = None;
@@ -3006,19 +3031,22 @@ impl Desktop {
                 Color32::GRAY
             };
             match object.equipment {
-                Equipment::Bus { .. } => {
+                Equipment::Hypernode { .. } => {
                     painter.line_segment(
                         [pos + Vec2::new(-28.0, 0.0), pos + Vec2::new(28.0, 0.0)],
                         Stroke::new(5.0, color),
                     );
                 }
                 Equipment::Transformer { .. } => {
-                    painter.circle_stroke(pos + Vec2::new(-6.0, 0.0), 9.0, Stroke::new(2.0, color));
-                    painter.circle_stroke(pos + Vec2::new(6.0, 0.0), 9.0, Stroke::new(2.0, color));
+                    let direction = axes.get(&object.id).map_or(Vec2::X, |axis| axis.0);
+                    painter.circle_stroke(pos - direction * 6.0, 9.0, Stroke::new(2.0, color));
+                    painter.circle_stroke(pos + direction * 6.0, 9.0, Stroke::new(2.0, color));
                 }
                 Equipment::Switch { closed, .. } => {
-                    let left = pos + Vec2::new(-10.0, 0.0);
-                    let right = pos + Vec2::new(10.0, 0.0);
+                    let (direction, normal) =
+                        axes.get(&object.id).copied().unwrap_or((Vec2::X, Vec2::Y));
+                    let left = pos - direction * 10.0;
+                    let right = pos + direction * 10.0;
                     painter.circle_filled(left, 3.0, color);
                     painter.circle_filled(right, 3.0, color);
                     painter.line_segment(
@@ -3027,7 +3055,7 @@ impl Desktop {
                             if closed {
                                 right
                             } else {
-                                pos + Vec2::new(7.0, -9.0)
+                                pos + direction * 7.0 - normal * 9.0
                             },
                         ],
                         Stroke::new(2.5, color),
@@ -3235,7 +3263,7 @@ mod tests {
         let mut buses: Vec<_> = network
             .objects
             .values()
-            .filter(|object| matches!(object.equipment, Equipment::Bus { .. }))
+            .filter(|object| matches!(object.equipment, Equipment::Hypernode { .. }))
             .take(2)
             .cloned()
             .collect();

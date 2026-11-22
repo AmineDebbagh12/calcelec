@@ -26,7 +26,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Equipment {
     /// Geographic shell containing an independently laid-out local single-line diagram.
     Station,
-    Bus {
+    /// Equipotential connectivity node. Every equipment terminal references one.
+    #[serde(rename = "hypernode", alias = "bus")]
+    Hypernode {
         voltage_v: f64,
     },
     Source {
@@ -107,6 +109,15 @@ pub struct Object {
     pub technology: Option<crate::catalog::TechnologyBinding>,
 }
 
+/// Compact terminal slot: its role belongs to the equipment type and its target
+/// is always an equipotential hypernode. Separate terminal UUIDs can be added
+/// later without changing the connectivity rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalRef {
+    pub role: &'static str,
+    pub hypernode: Id,
+}
+
 impl Object {
     pub fn new(name: &str, equipment: Equipment) -> Self {
         Self {
@@ -124,7 +135,7 @@ impl Object {
     pub fn kind(&self) -> &'static str {
         match self.equipment {
             Equipment::Station => "Poste",
-            Equipment::Bus { .. } => "Jeu de barres",
+            Equipment::Hypernode { .. } => "Hypernœud",
             Equipment::Source { .. } => "Source amont",
             Equipment::Line { .. } => "Ligne / câble",
             Equipment::Transformer { .. } => "Transformateur",
@@ -150,14 +161,32 @@ impl Object {
         }
     }
     pub fn buses(&self) -> Vec<Id> {
+        self.terminals()
+            .into_iter()
+            .map(|terminal| terminal.hypernode)
+            .collect()
+    }
+    pub fn terminals(&self) -> Vec<TerminalRef> {
         match self.equipment {
-            Equipment::Station | Equipment::Bus { .. } => vec![],
+            Equipment::Station | Equipment::Hypernode { .. } => vec![],
             Equipment::Source { bus, .. }
             | Equipment::Load { bus, .. }
-            | Equipment::Generator { bus, .. } => vec![bus],
+            | Equipment::Generator { bus, .. } => vec![TerminalRef {
+                role: "terminal",
+                hypernode: bus,
+            }],
             Equipment::Line { from, to, .. }
             | Equipment::Transformer { from, to, .. }
-            | Equipment::Switch { from, to, .. } => vec![from, to],
+            | Equipment::Switch { from, to, .. } => vec![
+                TerminalRef {
+                    role: "from",
+                    hypernode: from,
+                },
+                TerminalRef {
+                    role: "to",
+                    hypernode: to,
+                },
+            ],
         }
     }
 }
@@ -218,9 +247,11 @@ impl Network {
                         object.name
                     )));
                 }
-                if !matches!(object.geometry, Geometry::Unlocated) {
+                if !matches!(object.geometry, Geometry::Unlocated)
+                    && !matches!(object.equipment, Equipment::Hypernode { .. })
+                {
                     return Err(Error::Invalid(format!(
-                        "{} : un objet interne ne porte pas de géométrie géographique",
+                        "{} : seul un hypernœud frontière peut avoir une représentation interne et externe",
                         object.name
                     )));
                 }
@@ -244,14 +275,15 @@ impl Network {
             if *id != object.id || id.is_nil() || object.name.trim().is_empty() {
                 return Err(Error::Invalid(format!("identité ou nom invalide : {id}")));
             }
-            for bus in object.buses() {
+            for terminal in object.terminals() {
+                let bus = terminal.hypernode;
                 if !matches!(
                     self.objects.get(&bus).map(|o| &o.equipment),
-                    Some(Equipment::Bus { .. })
+                    Some(Equipment::Hypernode { .. })
                 ) {
                     return Err(Error::Invalid(format!(
-                        "{} : jeu de barres {bus} absent",
-                        object.name
+                        "{} : la borne {} doit référencer un hypernœud existant ({bus})",
+                        object.name, terminal.role
                     )));
                 }
             }
@@ -284,13 +316,13 @@ impl Network {
                     Equipment::Transformer { from, to, .. },
                 ) = (&technology.data, &object.equipment)
                 {
-                    let Equipment::Bus {
+                    let Equipment::Hypernode {
                         voltage_v: from_voltage,
                     } = self.objects[from].equipment
                     else {
                         unreachable!("validated transformer endpoint")
                     };
-                    let Equipment::Bus {
+                    let Equipment::Hypernode {
                         voltage_v: to_voltage,
                     } = self.objects[to].equipment
                     else {
@@ -320,7 +352,7 @@ impl Network {
                         ));
                     }
                 }
-                Equipment::Bus { voltage_v } => positive(voltage_v, "tension nominale")?,
+                Equipment::Hypernode { voltage_v } => positive(voltage_v, "tension nominale")?,
                 Equipment::Source { voltage_pu, .. } => positive(voltage_pu, "tension source")?,
                 Equipment::Line {
                     from,
@@ -366,7 +398,8 @@ impl Network {
                 } => {
                     self.same_voltage(from, to)?;
                     if installation == SwitchInstallation::AerialHta {
-                        let Equipment::Bus { voltage_v } = self.objects[&from].equipment else {
+                        let Equipment::Hypernode { voltage_v } = self.objects[&from].equipment
+                        else {
                             unreachable!("switch endpoints were validated as buses")
                         };
                         if voltage_v < 1_000.0 {
@@ -443,7 +476,7 @@ impl Network {
             .values()
             .filter(|o| {
                 o.in_service
-                    && matches!(o.equipment, Equipment::Bus { .. })
+                    && matches!(o.equipment, Equipment::Hypernode { .. })
                     && !reached.contains(&o.id)
             })
             .map(|o| o.id)
@@ -462,7 +495,7 @@ pub fn rural_example() -> Network {
     };
     let source = add(
         "Poste source — HTA",
-        Equipment::Bus {
+        Equipment::Hypernode {
             voltage_v: 20_000.0,
         },
     );
@@ -477,7 +510,7 @@ pub fn rural_example() -> Network {
     for n in 1..=3 {
         let hta = add(
             &format!("Poste rural {n} — HTA"),
-            Equipment::Bus {
+            Equipment::Hypernode {
                 voltage_v: 20_000.0,
             },
         );
@@ -494,7 +527,7 @@ pub fn rural_example() -> Network {
         );
         let bt = add(
             &format!("Poste rural {n} — BT"),
-            Equipment::Bus { voltage_v: 400.0 },
+            Equipment::Hypernode { voltage_v: 400.0 },
         );
         add(
             &format!("Transformateur {n}"),
@@ -506,7 +539,10 @@ pub fn rural_example() -> Network {
             },
         );
         if n == 1 {
-            let client = add("Extrémité départ BT", Equipment::Bus { voltage_v: 400.0 });
+            let client = add(
+                "Extrémité départ BT",
+                Equipment::Hypernode { voltage_v: 400.0 },
+            );
             add(
                 "Câble BT",
                 Equipment::Line {
@@ -560,7 +596,7 @@ pub fn rural_example() -> Network {
     let mut locations = BTreeMap::new();
     locations.insert(source, Coordinate(0.0, 0.0));
     for object in objects.values() {
-        if matches!(object.equipment, Equipment::Bus { .. }) && object.id != source {
+        if matches!(object.equipment, Equipment::Hypernode { .. }) && object.id != source {
             let point = if object.name == "Extrémité départ BT" {
                 Coordinate(1370.0, 320.0)
             } else if object.name.contains("rural 1") {
@@ -577,7 +613,7 @@ pub fn rural_example() -> Network {
     for object in objects.values_mut() {
         object.geometry = match object.equipment {
             Equipment::Station => Geometry::Unlocated,
-            Equipment::Bus { .. } => Geometry::Point(locations[&object.id]),
+            Equipment::Hypernode { .. } => Geometry::Point(locations[&object.id]),
             Equipment::Line { from, to, .. } => {
                 let a = locations[&from];
                 let b = locations[&to];

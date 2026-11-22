@@ -8,9 +8,9 @@ use std::{collections::BTreeMap, sync::atomic::AtomicBool};
 use uuid::Uuid;
 
 fn feeder(p: f64, q: f64, r: f64, x: f64) -> (Network, Uuid, Uuid, Uuid) {
-    let source_bus = Object::new("Source", Equipment::Bus { voltage_v: 400.0 });
+    let source_bus = Object::new("Source", Equipment::Hypernode { voltage_v: 400.0 });
     let root = source_bus.id;
-    let load_bus = Object::new("Client", Equipment::Bus { voltage_v: 400.0 });
+    let load_bus = Object::new("Client", Equipment::Hypernode { voltage_v: 400.0 });
     let end = load_bus.id;
     let source = Object::new(
         "Amont",
@@ -184,7 +184,7 @@ fn rural_example_requires_explicit_assumptions_then_balances_power() {
 #[test]
 fn simplified_transformer_respects_ratio_current_and_reactive_drop() {
     let (mut n, root, end, line) = feeder(30000.0, 9000.0, 0.1, 0.0);
-    n.objects.get_mut(&root).unwrap().equipment = Equipment::Bus { voltage_v: 20000.0 };
+    n.objects.get_mut(&root).unwrap().equipment = Equipment::Hypernode { voltage_v: 20000.0 };
     n.objects.get_mut(&line).unwrap().equipment = Equipment::Transformer {
         from: root,
         to: end,
@@ -358,8 +358,8 @@ fn non_finite_derived_outputs_are_rejected_instead_of_exporting_null() {
         voltage_pu: 2.0,
     };
     for o in n.objects.values_mut() {
-        if matches!(o.equipment, Equipment::Bus { .. }) {
-            o.equipment = Equipment::Bus { voltage_v: 1e308 };
+        if matches!(o.equipment, Equipment::Hypernode { .. }) {
+            o.equipment = Equipment::Hypernode { voltage_v: 1e308 };
         }
     }
     n.objects.get_mut(&line).unwrap().equipment = Equipment::Switch {

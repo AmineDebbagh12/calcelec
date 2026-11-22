@@ -168,14 +168,14 @@ impl Circuit {
         let buses: Vec<_> = network
             .objects
             .values()
-            .filter(|o| o.in_service && matches!(o.equipment, Equipment::Bus { .. }))
+            .filter(|o| o.in_service && matches!(o.equipment, Equipment::Hypernode { .. }))
             .map(|o| o.id)
             .collect();
         let index: BTreeMap<_, _> = buses.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         let nominal: Vec<_> = buses
             .iter()
             .map(|id| match network.objects[id].equipment {
-                Equipment::Bus { voltage_v } => voltage_v,
+                Equipment::Hypernode { voltage_v } => voltage_v,
                 _ => unreachable!(),
             })
             .collect();

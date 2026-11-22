@@ -135,7 +135,7 @@ fn cannot_delete_referenced_bus_but_can_delete_dependents_in_same_batch() {
         .root
         .objects
         .values()
-        .find(|o| matches!(o.equipment, Equipment::Bus { .. }))
+        .find(|o| matches!(o.equipment, Equipment::Hypernode { .. }))
         .unwrap()
         .id;
     let invalid = p.prepare(

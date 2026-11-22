@@ -3,7 +3,7 @@ use crate::model::{Equipment, Error, Id, Network, Object, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -133,7 +133,7 @@ impl ChangeSet {
             }
             self.schema_version = SCHEMA_VERSION;
         }
-        if matches!(self.schema_version, 2..=5) {
+        if matches!(self.schema_version, 2..=6) {
             self.schema_version = SCHEMA_VERSION;
         }
         supported(self.schema_version)?;
@@ -197,7 +197,7 @@ impl Project {
             }
             self.schema_version = SCHEMA_VERSION;
         }
-        if matches!(self.schema_version, 2..=5) {
+        if matches!(self.schema_version, 2..=6) {
             self.schema_version = SCHEMA_VERSION;
         }
         supported(self.schema_version)?;

@@ -104,7 +104,7 @@ fn scenario_refuses_invalid_coefficients_and_non_injection_overrides() {
     let bus = network
         .objects
         .values()
-        .find(|object| matches!(object.equipment, Equipment::Bus { .. }))
+        .find(|object| matches!(object.equipment, Equipment::Hypernode { .. }))
         .unwrap();
     let mut scenario = Scenario {
         id: Uuid::new_v4(),

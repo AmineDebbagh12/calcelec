@@ -243,7 +243,7 @@ fn three_wire_hta_line_can_feed_the_dyn_boundary_without_a_fictitious_neutral() 
         .find(|object| object.name == "Primaire 20 kV")
         .unwrap()
         .id;
-    let mut upstream = Object::new("Amont HTA", Equipment::Bus { voltage_v: 20000.0 });
+    let mut upstream = Object::new("Amont HTA", Equipment::Hypernode { voltage_v: 20000.0 });
     upstream.geometry = Geometry::Point(Coordinate(-100.0, 0.0));
     upstream.electrical = Some(ElectricalData::Bus(BusData {
         conductors: vec![Conductor::A, Conductor::B, Conductor::C],

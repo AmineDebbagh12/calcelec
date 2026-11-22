@@ -325,7 +325,7 @@ fn winding(w: &Winding, network: &Network, bus: Id) -> Result<()> {
 impl ElectricalData {
     pub fn validate_for(&self, object: &Object, network: &Network) -> Result<()> {
         match (self, &object.equipment) {
-            (Self::Bus(data), Equipment::Bus { .. }) => {
+            (Self::Bus(data), Equipment::Hypernode { .. }) => {
                 conductors(&data.conductors)?;
                 data.neutral_grounding.validate()?;
                 if data.conductors.contains(&Conductor::N)
@@ -574,12 +574,12 @@ impl LineData {
 pub fn editing_template(object: &Object, network: &Network) -> ElectricalData {
     let abc = vec![Conductor::A, Conductor::B, Conductor::C];
     let voltage = |id: Id| match network.objects.get(&id).map(|o| &o.equipment) {
-        Some(Equipment::Bus { voltage_v }) => *voltage_v,
+        Some(Equipment::Hypernode { voltage_v }) => *voltage_v,
         _ => 1.0,
     };
     match object.equipment {
         Equipment::Station => unreachable!("a station shell has no electrical model"),
-        Equipment::Bus { voltage_v } => {
+        Equipment::Hypernode { voltage_v } => {
             let mut conductors = abc;
             if voltage_v < 1000.0 {
                 conductors.push(Conductor::N);

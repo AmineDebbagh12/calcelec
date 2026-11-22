@@ -10,7 +10,7 @@ fn bus(network: &Network, voltage: f64) -> uuid::Uuid {
     network
         .objects
         .values()
-        .find(|o| matches!(o.equipment,Equipment::Bus {voltage_v} if voltage_v==voltage))
+        .find(|o| matches!(o.equipment,Equipment::Hypernode {voltage_v} if voltage_v==voltage))
         .unwrap()
         .id
 }
@@ -49,16 +49,18 @@ fn station_is_one_atomic_edit_and_undo_redo_preserve_shared_history() {
             .count(),
         3
     );
-    assert!(
-        created
-            .objects
-            .values()
-            .filter(|o| o.container == Some(station.id))
-            .all(|o| {
-                matches!(o.geometry, calcelec::geometry::Geometry::Unlocated)
-                    && o.diagram_position.is_some()
-            })
-    );
+    let internals: Vec<_> = created
+        .objects
+        .values()
+        .filter(|o| o.container == Some(station.id))
+        .collect();
+    assert!(internals.iter().all(|o| o.diagram_position.is_some()));
+    assert!(internals.iter().all(|o| match o.equipment {
+        Equipment::Hypernode { .. } => {
+            matches!(o.geometry, calcelec::geometry::Geometry::Point(_))
+        }
+        _ => matches!(o.geometry, calcelec::geometry::Geometry::Unlocated),
+    }));
     assert_eq!(p.changes.len(), 1);
     assert!(history.can_undo(&p));
     history.undo(&mut p, "Alice").unwrap();
@@ -104,7 +106,7 @@ fn internal_station_switch_is_versionable_and_not_geographic() {
         .values()
         .find(|o| {
             o.container == Some(station)
-                && matches!(o.equipment, Equipment::Bus { voltage_v } if voltage_v == 20_000.0)
+                && matches!(o.equipment, Equipment::Hypernode { voltage_v } if voltage_v == 20_000.0)
         })
         .unwrap()
         .id;
@@ -126,6 +128,7 @@ fn internal_station_switch_is_versionable_and_not_geographic() {
         unreachable!()
     };
     assert_eq!(switch.container, Some(station));
+    assert_eq!(switch.diagram_position, Some(Coordinate(-120.0, 40.0)));
     assert!(matches!(
         switch.geometry,
         calcelec::geometry::Geometry::Unlocated
@@ -180,7 +183,7 @@ fn traced_branch_has_explicit_endpoints_and_initial_electrical_length() {
     let mut nodes = n
         .objects
         .values()
-        .filter(|o| matches!(o.equipment,Equipment::Bus {voltage_v} if voltage_v==20000.0));
+        .filter(|o| matches!(o.equipment,Equipment::Hypernode {voltage_v} if voltage_v==20000.0));
     let from = nodes.next().unwrap().id;
     let to = nodes.next().unwrap().id;
     let operation = editor::branch(
@@ -223,7 +226,8 @@ fn invalid_routing_and_incomplete_attachments_are_rejected() {
         .objects
         .values()
         .find(|o| {
-            o.id != bt && matches!(o.equipment, Equipment::Bus { voltage_v } if voltage_v == 400.0)
+            o.id != bt
+                && matches!(o.equipment, Equipment::Hypernode { voltage_v } if voltage_v == 400.0)
         })
         .unwrap()
         .id;
@@ -248,7 +252,9 @@ fn aerial_switch_is_an_explicit_hta_geographic_asset() {
     let buses: Vec<_> = n
         .objects
         .values()
-        .filter(|o| matches!(o.equipment, Equipment::Bus { voltage_v } if voltage_v == 20_000.0))
+        .filter(
+            |o| matches!(o.equipment, Equipment::Hypernode { voltage_v } if voltage_v == 20_000.0),
+        )
         .map(|o| o.id)
         .collect();
     let operation =
@@ -411,7 +417,7 @@ fn object_kind_cannot_be_changed_and_invalid_equipment_batch_is_atomic() {
         "Mauvais type",
         vec![Operation::SetEquipment {
             id,
-            equipment: Equipment::Bus { voltage_v: -1.0 },
+            equipment: Equipment::Hypernode { voltage_v: -1.0 },
         }],
     );
     assert!(p.apply(delta).is_err());
@@ -497,7 +503,7 @@ fn new_equipment_operation_cannot_be_mislabeled_as_schema_two() {
         "Modification",
         vec![Operation::SetEquipment {
             id,
-            equipment: Equipment::Bus { voltage_v: 400.0 },
+            equipment: Equipment::Hypernode { voltage_v: 400.0 },
         }],
     );
     change.schema_version = 2;
@@ -529,4 +535,68 @@ fn schema_five_migrates_but_cannot_claim_internal_world_operations() {
     let mut target = original.clone();
     assert!(target.apply(invalid).is_err());
     assert_eq!(target, original);
+}
+
+#[test]
+fn legacy_bus_json_becomes_a_hypernode_and_uses_the_new_wire_name() {
+    let equipment: Equipment = serde_json::from_value(serde_json::json!({
+        "type": "bus",
+        "voltage_v": 20_000.0
+    }))
+    .unwrap();
+    assert!(matches!(
+        equipment,
+        Equipment::Hypernode { voltage_v } if voltage_v == 20_000.0
+    ));
+    assert_eq!(
+        serde_json::to_value(&equipment).unwrap()["type"],
+        "hypernode"
+    );
+}
+
+#[test]
+fn schema_six_internal_world_migrates_and_station_move_keeps_boundary_anchors() {
+    let mut project = Project::new(rural_example()).unwrap();
+    let before = project.network().unwrap();
+    let operations = editor::placement(
+        &before,
+        Placement::Station,
+        Coordinate(5_000.0, 1_000.0),
+        None,
+    )
+    .unwrap();
+    let station = operations
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::Create { object } if matches!(object.equipment, Equipment::Station) => {
+                Some(object.id)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let change = project.prepare("Test", "Poste V0.23", operations);
+    project.apply(change).unwrap();
+
+    let old_json = serde_json::to_string(&project)
+        .unwrap()
+        .replace("\"schema_version\":7", "\"schema_version\":6")
+        .replace("\"type\":\"hypernode\"", "\"type\":\"bus\"");
+    let migrated = Project::from_json(&old_json).unwrap();
+    assert_eq!(migrated, project);
+
+    let network = migrated.network().unwrap();
+    let target = Coordinate(5_500.0, 1_300.0);
+    let operations = editor::geometry_operations(
+        &network,
+        station,
+        calcelec::geometry::Geometry::Point(target),
+    );
+    assert_eq!(operations.len(), 3);
+    for operation in operations {
+        if let Operation::SetGeometry { geometry, .. } = operation {
+            assert_eq!(geometry, calcelec::geometry::Geometry::Point(target));
+        } else {
+            unreachable!();
+        }
+    }
 }

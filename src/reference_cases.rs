@@ -66,13 +66,13 @@ fn network(name: &str, objects: Vec<Object>) -> Network {
 pub fn four_wire() -> Network {
     let a = object(
         "Source BT",
-        Equipment::Bus { voltage_v: 400.0 },
+        Equipment::Hypernode { voltage_v: 400.0 },
         bus_data(true, true),
         Coordinate(0.0, 0.0),
     );
     let b = object(
         "Client BT",
-        Equipment::Bus { voltage_v: 400.0 },
+        Equipment::Hypernode { voltage_v: 400.0 },
         bus_data(true, false),
         Coordinate(100.0, 0.0),
     );
@@ -130,13 +130,13 @@ pub fn four_wire() -> Network {
 pub fn transformer() -> Network {
     let a = object(
         "Primaire 20 kV",
-        Equipment::Bus { voltage_v: 20000.0 },
+        Equipment::Hypernode { voltage_v: 20000.0 },
         bus_data(false, false),
         Coordinate(0.0, 0.0),
     );
     let b = object(
         "Secondaire 400 V",
-        Equipment::Bus { voltage_v: 400.0 },
+        Equipment::Hypernode { voltage_v: 400.0 },
         bus_data(true, true),
         Coordinate(0.0, 0.0),
     );
@@ -285,7 +285,7 @@ pub fn dyn_grounded_transformer() -> Network {
         .id;
     let client = object(
         "Client BT avec terre",
-        Equipment::Bus { voltage_v: 400.0 },
+        Equipment::Hypernode { voltage_v: 400.0 },
         ElectricalData::Bus(BusData {
             conductors: vec![Conductor::A, Conductor::B, Conductor::C, Conductor::N],
             neutral_grounding: Grounding::Impedance {
@@ -486,18 +486,20 @@ pub fn rural_unbalanced() -> Network {
         .objects
         .values()
         .filter_map(|object| match object.equipment {
-            Equipment::Bus { voltage_v } => Some((object.id, voltage_v)),
+            Equipment::Hypernode { voltage_v } => Some((object.id, voltage_v)),
             _ => None,
         })
         .collect();
     for object in n.objects.values_mut() {
         let electrical = match &object.equipment {
             Equipment::Station => unreachable!("rural reference has no station shell"),
-            Equipment::Bus { voltage_v } if *voltage_v > 1000.0 => ElectricalData::Bus(BusData {
-                conductors: vec![Conductor::A, Conductor::B, Conductor::C],
-                neutral_grounding: Grounding::NotApplicable,
-            }),
-            Equipment::Bus { .. } => ElectricalData::Bus(BusData {
+            Equipment::Hypernode { voltage_v } if *voltage_v > 1000.0 => {
+                ElectricalData::Bus(BusData {
+                    conductors: vec![Conductor::A, Conductor::B, Conductor::C],
+                    neutral_grounding: Grounding::NotApplicable,
+                })
+            }
+            Equipment::Hypernode { .. } => ElectricalData::Bus(BusData {
                 conductors: vec![Conductor::A, Conductor::B, Conductor::C, Conductor::N],
                 neutral_grounding: if object.name == "Extrémité départ BT" {
                     Grounding::Impedance {

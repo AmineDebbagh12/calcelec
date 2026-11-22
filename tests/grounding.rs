@@ -17,7 +17,7 @@ fn single(ground: Option<Impedance>) -> Network {
     let mut n = reference_cases::four_wire();
     for o in n.objects.values_mut() {
         match &mut o.equipment {
-            Equipment::Bus { .. } if o.name == "Client BT" => {
+            Equipment::Hypernode { .. } if o.name == "Client BT" => {
                 let Some(ElectricalData::Bus(d)) = &mut o.electrical else {
                     unreachable!()
                 };

@@ -1,4 +1,4 @@
-# Contrat de données — prototype, schéma 6
+# Contrat de données — prototype, schéma 7
 
 Ce document décrit l'implémentation actuelle. Le cadrage fonctionnel reste la
 cible ; tous ses modèles et mécanismes ne sont pas encore réalisés.
@@ -9,7 +9,7 @@ Un projet JSON contient :
 
 | Champ | Sens |
 | --- | --- |
-| `schema_version` | Version du format, actuellement `6` |
+| `schema_version` | Version du format, actuellement `7` |
 | `id` | UUID stable du projet |
 | `root_version` | UUID de la version initiale |
 | `root` | Réseau initial, incluant tous les paramètres disponibles |
@@ -23,8 +23,8 @@ de compression ni de format binaire.
 
 Le réseau contient `name`, `frequency_hz`, `coordinate_reference` et une table `objects`, indexée par
 UUID. Chaque objet porte le même `id`, un `name`, un état `in_service` et un
-`equipment` dont le champ `type` précise le modèle : `bus`, `source`, `line`,
-`station`, `bus`, `source`, `line`, `transformer`, `load`, `generator` ou
+`equipment` dont le champ `type` précise le modèle : `station`, `hypernode`,
+`source`, `line`, `transformer`, `load`, `generator` ou
 `switch`.
 
 Le schéma 5 ajoute au réseau la table optionnelle `technologies`. Chaque entrée
@@ -46,6 +46,15 @@ jamais interprétées comme des mètres géographiques. Une borne interne reste 
 véritable `bus` et peut donc être l'extrémité électrique d'une ligne extérieure.
 Un interrupteur interne utilise `installation: "station_internal"` et doit
 relier deux bornes de même tension appartenant au même poste.
+
+Le schéma 7 remplace le type sérialisé `bus` par `hypernode`. Chaque champ
+terminal `bus`, `from` ou `to` d'un ouvrage contient obligatoirement l'UUID d'un
+hypernœud : deux ouvrages ne sont donc jamais raccordés directement. Les noms de
+champs restent compacts et décrivent le rôle de la borne sur l'ouvrage. Un ancien
+type `bus` est accepté à la lecture comme alias puis réexporté en `hypernode`.
+Un hypernœud frontière peut exceptionnellement porter à la fois `geometry` pour
+la carte et `container`/`diagram_position` pour le monde interne ; ces deux
+représentations partagent le même UUID et la même connectivité.
 L'identification Lambert-93 reprend un code encore largement utilisé, décrit
 par l'[IGN](https://geodesie.ign.fr/actualites/evolution-venir-des-codes-epsg-du-rgf93).
 Le logiciel ne réalise pas de conversion entre référentiels ; changer une étiquette
@@ -92,7 +101,7 @@ Exemple illustratif, avec identifiants à remplacer par ceux du projet concerné
 
 ```json
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "project_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   "base_version": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -178,10 +187,10 @@ est idempotente ; réutiliser le même UUID avec un autre contenu est un conflit
 Les résultats d'anciennes versions restent archivés mais ne sont pas présentés
 comme résultats du réseau courant.
 
-## Migration depuis les schémas 1 à 5
+## Migration depuis les schémas 1 à 6
 
-Les projets JSON de schémas 1 à 5 et leurs lots sont convertis explicitement vers
-le schéma 6 à la lecture. Les identifiants d'objets, projets, lots et versions
+Les projets JSON de schémas 1 à 6 et leurs lots sont convertis explicitement vers
+le schéma 7 à la lecture. Les identifiants d'objets, projets, lots et versions
 restent inchangés. Les anciennes données sans coordonnées deviennent
 `unlocated`, dans un repère `local_meters`. Aucune localisation n'est inventée.
 Un ancien lot de schéma 1 reste importable, avec les mêmes règles de conflit
@@ -202,7 +211,7 @@ les nouveaux objets explicitement créés comme tels possèdent un monde interne
 
 Les anciennes bases SQLite restent lisibles. Leur représentation est migrée
 dans la transaction lors de l'enregistrement d'un projet migré, après contrôle
-de son historique. Les exports suivants sont au schéma 6 et nécessitent cette
+de son historique. Les exports suivants sont au schéma 7 et nécessitent cette
 version de l'application ; les anciennes versions de l'application ne peuvent
 pas les ouvrir. Les autres versions de schéma restent refusées.
 
@@ -243,7 +252,7 @@ auparavant refusées au calcul, sont maintenant exploitées dans le domaine pris
 en charge.
 
 Les scénarios de charge et production sont des documents d'étude séparés du
-schéma 6. Leur identifiant, leur type, deux coefficients globaux et leurs rares
+schéma 7. Leur identifiant, leur type, deux coefficients globaux et leurs rares
 exceptions P/Q/état forment un format compact. La table `equipment`, absente
 des anciens fichiers, ajoute des modifications clairsemées `in_service` et
 `tap_position`, indexées par UUID d'ouvrage. Une surcharge
